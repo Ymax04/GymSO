@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { getMemberLoginEmail } from "@/lib/utils";
 import type { PublicGymBranding } from "@/types/database";
 
 interface GymPortalLoginProps {
@@ -18,7 +19,7 @@ export function GymPortalLogin({
   initialError,
 }: GymPortalLoginProps) {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [usernameOrEmail, setUsernameOrEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(initialError ?? "");
@@ -31,7 +32,9 @@ export function GymPortalLogin({
     try {
       const supabase = createClient();
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email: usernameOrEmail.includes("@")
+          ? usernameOrEmail.trim().toLowerCase()
+          : getMemberLoginEmail(gym.id, usernameOrEmail),
         password,
       });
 
@@ -86,17 +89,17 @@ export function GymPortalLogin({
       ) : null}
 
       <div>
-        <label htmlFor="member-email" className="block text-sm font-medium text-slate-700">
-          Email address
+        <label htmlFor="member-username" className="block text-sm font-medium text-slate-700">
+          Username or invited email
         </label>
         <input
-          id="member-email"
-          type="email"
+          id="member-username"
+          type="text"
           required
-          autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
+          autoComplete="username"
+          value={usernameOrEmail}
+          onChange={(e) => setUsernameOrEmail(e.target.value)}
+          placeholder="your username"
           className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
         />
       </div>

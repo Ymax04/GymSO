@@ -32,6 +32,7 @@ import type {
   MemberPaymentStatus,
   MembershipPlan,
   MemberStatus,
+  Profile,
 } from "@/types/database";
 
 interface MembersManagerProps {
@@ -40,6 +41,7 @@ interface MembersManagerProps {
   initialMembers: Member[];
   plans: MembershipPlan[];
   invitations: MemberInvitation[];
+  trainers: Pick<Profile, "id" | "full_name">[];
 }
 
 export function MembersManager({
@@ -48,6 +50,7 @@ export function MembersManager({
   initialMembers,
   plans,
   invitations,
+  trainers,
 }: MembersManagerProps) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -64,7 +67,10 @@ export function MembersManager({
   // Form state
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
+  const [assignedTrainerId, setAssignedTrainerId] = useState("");
   const [planId, setPlanId] = useState("");
   const [joiningDate, setJoiningDate] = useState(getTodayIsoDate());
   const [expiryDate, setExpiryDate] = useState("");
@@ -102,7 +108,10 @@ export function MembersManager({
     setEditingMember(null);
     setFullName("");
     setEmail("");
+    setUsername("");
+    setPassword("");
     setPhone("");
+    setAssignedTrainerId("");
     const defaultPlan = activePlans[0]?.id ?? "";
     setPlanId(defaultPlan);
     const today = getTodayIsoDate();
@@ -120,7 +129,10 @@ export function MembersManager({
     setEditingMember(m);
     setFullName(m.full_name);
     setEmail(m.email);
+    setUsername(m.username ?? "");
+    setPassword("");
     setPhone(m.phone ?? "");
+    setAssignedTrainerId(m.assigned_trainer_id ?? "");
     setPlanId(m.membership_plan_id ?? "");
     setJoiningDate(m.joining_date);
     setExpiryDate(m.expiry_date ?? "");
@@ -149,12 +161,14 @@ export function MembersManager({
       full_name: fullName,
       email,
       phone,
+      assigned_trainer_id: assignedTrainerId,
       membership_plan_id: planId,
       joining_date: joiningDate,
       expiry_date: expiryDate,
       payment_status: paymentStatus,
       status,
       notes,
+      ...(!editingMember ? { username, password } : {}),
     };
 
     const res = editingMember
@@ -295,6 +309,11 @@ export function MembersManager({
                         {m.membership_plan?.name ?? (
                           <span className="text-slate-400">No plan</span>
                         )}
+                        {m.assigned_trainer ? (
+                          <p className="mt-1 text-xs text-slate-500">
+                            Trainer: {m.assigned_trainer.full_name}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-5 py-3.5 text-xs text-slate-600">
                         <div>Joined: {formatDate(m.joining_date)}</div>
@@ -308,9 +327,11 @@ export function MembersManager({
                       </td>
                       <td className="px-5 py-3.5">
                         {m.user_id ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                            <Check className="h-3 w-3" /> Linked
-                          </span>
+                          <div>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                              <Check className="h-3 w-3" /> {m.username ?? "Linked"}
+                            </span>
+                          </div>
                         ) : pendingInvite ? (
                           <button
                             type="button"
@@ -405,6 +426,45 @@ export function MembersManager({
               />
             </div>
 
+            {!editingMember ? (
+              <>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700">
+                    Member Username
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={32}
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.toLowerCase())}
+                    placeholder="sam.rivera"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700">
+                    Temporary Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+                  />
+                  <p className="mt-1 text-xs text-slate-500">
+                    Share this securely with the member. GymSO does not store it.
+                  </p>
+                </div>
+              </>
+            ) : null}
+
             <div>
               <label className="block text-sm font-medium text-slate-700">Email</label>
               <input
@@ -439,6 +499,24 @@ export function MembersManager({
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.duration_days} days) {!p.is_active ? "— Inactive" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Assigned Trainer (optional)
+              </label>
+              <select
+                value={assignedTrainerId}
+                onChange={(e) => setAssignedTrainerId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
+              >
+                <option value="">No trainer assigned</option>
+                {trainers.map((trainer) => (
+                  <option key={trainer.id} value={trainer.id}>
+                    {trainer.full_name}
                   </option>
                 ))}
               </select>

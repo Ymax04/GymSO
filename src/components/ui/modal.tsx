@@ -22,11 +22,16 @@ export function Modal({
 }: ModalProps) {
   useEffect(() => {
     if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -40,10 +45,10 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        className={`relative z-10 flex max-h-[90vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl`}
+        className={`relative z-10 flex max-h-[calc(100dvh-2rem)] w-full ${maxWidthClass} min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl`}
       >
-        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
-          <div>
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-6">
+          <div className="min-w-0">
             <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
             {description ? (
               <p className="mt-0.5 text-sm text-slate-500">{description}</p>
@@ -58,7 +63,9 @@ export function Modal({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+          {children}
+        </div>
       </div>
     </div>
   );

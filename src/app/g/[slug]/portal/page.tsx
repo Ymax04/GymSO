@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   Dumbbell,
+  Flame,
   Ticket,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
@@ -13,10 +14,12 @@ import {
   formatDateTime,
   getDaysRemaining,
   getMemberEffectiveStatus,
+  getVisitStreak,
 } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
 import type {
   AttendanceRecord,
+  DietAssignment,
   WorkoutAssignment,
   WorkoutLog,
 } from "@/types/database";
@@ -27,10 +30,10 @@ export default async function MemberPortalOverviewPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { gym, member } = await requireMemberPortalContext(slug);
+  const { ctx, gym, member } = await requireMemberPortalContext(slug);
   const supabase = await createClient();
 
-  const [assignmentsRes, logsRes, attendanceRes] = await Promise.all([
+  const [assignmentsRes, logsRes, attendanceRes, dietsRes] = await Promise.all([
     supabase
       .from("workout_assignments")
       .select("*, workout_plan:workout_plans(*)")
@@ -40,7 +43,7 @@ export default async function MemberPortalOverviewPage({
       .order("created_at", { ascending: false }),
     supabase
       .from("workout_logs")
-      .select("*, workout_plan:workout_plans(id, title)")
+      .select("*, workout_plan:workout_plans(id, title)", { count: "exact" })
       .eq("gym_id", gym.id)
       .eq("member_id", member.id)
       .order("completed_at", { ascending: false })
@@ -51,25 +54,52 @@ export default async function MemberPortalOverviewPage({
       .eq("gym_id", gym.id)
       .eq("member_id", member.id)
       .order("checked_in_at", { ascending: false })
-      .limit(5),
+      .limit(365),
+    supabase
+      .from("diet_assignments")
+      .select("*, diet_plan:diet_plans(*)")
+      .eq("gym_id", gym.id)
+      .eq("member_id", member.id)
+      .eq("status", "active")
+      .order("created_at", { ascending: false }),
   ]);
+  const { data: avatar } = ctx.profile.avatar_url
+      ? await supabase.storage
+          .from("member-avatars")
+          .createSignedUrl(ctx.profile.avatar_url, 3600)
+      : { data: null };
 
   const assignments = (assignmentsRes.data ?? []) as WorkoutAssignment[];
   const recentLogs = (logsRes.data ?? []) as WorkoutLog[];
-  const recentAttendance = (attendanceRes.data ?? []) as AttendanceRecord[];
+  const attendanceHistory = (attendanceRes.data ?? []) as AttendanceRecord[];
+  const recentAttendance = attendanceHistory.slice(0, 5);
+  const dietAssignments = (dietsRes.data ?? []) as DietAssignment[];
+  const visitStreak = getVisitStreak(
+    attendanceHistory.map((record) => record.check_in_date)
+  );
 
   const effStatus = getMemberEffectiveStatus(member);
   const daysRemaining = getDaysRemaining(member.expiry_date);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Welcome back, {member.full_name}
-        </h1>
-        <p className="text-sm text-slate-500">
-          Your personal membership, workouts, and check-ins at {gym.name}.
-        </p>
+      <div className="flex items-center gap-4">
+        {avatar?.signedUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={avatar.signedUrl}
+            alt=""
+            className="h-14 w-14 rounded-full object-cover"
+          />
+        ) : null}
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Welcome back, {member.full_name}
+          </h1>
+          <p className="text-sm text-slate-500">
+            Your personal membership, workouts, and check-ins at {gym.name}.
+          </p>
+        </div>
       </div>
 
       {/* Membership Validity Banner */}
@@ -92,6 +122,9 @@ export default async function MemberPortalOverviewPage({
                 ? `Valid until ${formatDate(member.expiry_date)}`
                 : "No expiry set"}
             </p>
+            <p className="mt-1 text-sm opacity-85">
+              Trainer: {member.assigned_trainer?.full_name ?? "Not assigned"}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -110,7 +143,7 @@ export default async function MemberPortalOverviewPage({
       </div>
 
       {/* Quick KPIs */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between text-sm font-medium text-slate-500">
             <span>Assigned Workouts</span>
@@ -130,13 +163,24 @@ export default async function MemberPortalOverviewPage({
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between text-sm font-medium text-slate-500">
+            <span>Visit Streak</span>
+            <Flame className="h-5 w-5 text-orange-500" />
+          </div>
+          <p className="mt-3 text-3xl font-bold text-slate-900">{visitStreak}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            consecutive day{visitStreak === 1 ? "" : "s"} visiting
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-medium text-slate-500">
             <span>Completed Sessions</span>
             <CheckCircle2 className="h-5 w-5 text-emerald-600" />
           </div>
           <p className="mt-3 text-3xl font-bold text-slate-900">
-            {recentLogs.length}
+            {logsRes.count ?? 0}
           </p>
-          <p className="mt-1 text-xs text-slate-500">Recent logged workouts</p>
+          <p className="mt-1 text-xs text-slate-500">workouts completed overall</p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
@@ -228,15 +272,68 @@ export default async function MemberPortalOverviewPage({
                     </p>
                     <p className="text-xs text-slate-500">
                       {formatDateTime(row.checked_in_at)}
+                      {row.checked_out_at
+                        ? ` · Out ${formatDateTime(row.checked_out_at)}`
+                        : " · Currently at the gym"}
                     </p>
                   </div>
-                  <StatusBadge value="active" label="Checked In" />
+                  <StatusBadge
+                    value={row.checked_out_at ? "completed" : "active"}
+                    label={row.checked_out_at ? "Visit complete" : "Checked in"}
+                  />
                 </div>
               ))
             )}
           </div>
         </section>
       </div>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <div className="border-b border-slate-100 px-5 py-4">
+          <h2 className="text-base font-semibold text-slate-900">Trainer&apos;s Diet Plan</h2>
+          <p className="text-xs text-slate-500">
+            Meal charts assigned by your gym team
+          </p>
+        </div>
+        {dietAssignments.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-500">
+            No diet chart assigned yet.
+          </p>
+        ) : (
+          <div className="grid gap-4 p-5 lg:grid-cols-2">
+            {dietAssignments.map((assignment) => (
+              assignment.diet_plan ? (
+                <article key={assignment.id} className="rounded-xl border border-slate-100 p-4">
+                  <h3 className="font-semibold text-slate-900">
+                    {assignment.diet_plan.title}
+                  </h3>
+                  {assignment.diet_plan.description ? (
+                    <p className="mt-1 text-sm text-slate-500">
+                      {assignment.diet_plan.description}
+                    </p>
+                  ) : null}
+                  <div className="mt-3 divide-y divide-slate-100">
+                    {assignment.diet_plan.chart.map((entry, index) => (
+                      <div key={`${entry.meal}-${index}`} className="py-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-medium text-slate-800">{entry.meal}</p>
+                          {entry.time ? (
+                            <span className="text-xs text-slate-500">{entry.time}</span>
+                          ) : null}
+                        </div>
+                        <p className="mt-1 text-sm text-slate-600">{entry.foods}</p>
+                        {entry.notes ? (
+                          <p className="mt-1 text-xs text-slate-500">{entry.notes}</p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              ) : null
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

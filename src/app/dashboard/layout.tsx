@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { requireStaffContext } from "@/lib/auth";
 import { AppShell, type NavItem } from "@/components/layout/app-shell";
+import { AttendanceRealtimeRefresh } from "@/components/attendance-realtime-refresh";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,7 @@ export default async function DashboardLayout({
         </Link>
       }
     >
+      <AttendanceRealtimeRefresh gymId={gym.id} />
       {children}
     </AppShell>
   );

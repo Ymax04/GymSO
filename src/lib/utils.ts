@@ -19,6 +19,27 @@ export function getTodayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function getMemberLoginEmail(gymId: string, username: string): string {
+  return `member.${gymId}.${username.trim().toLowerCase()}@accounts.gymso.app`;
+}
+
+export function getVisitStreak(
+  checkInDates: string[],
+  referenceDate: string = getTodayIsoDate()
+): number {
+  const dates = new Set(checkInDates);
+  const target = new Date(`${referenceDate}T00:00:00.000Z`);
+  if (Number.isNaN(target.getTime())) return 0;
+  if (!dates.has(referenceDate)) target.setUTCDate(target.getUTCDate() - 1);
+
+  let streak = 0;
+  while (dates.has(target.toISOString().slice(0, 10))) {
+    streak += 1;
+    target.setUTCDate(target.getUTCDate() - 1);
+  }
+  return streak;
+}
+
 export function computeExpiryDate(joiningDate: string, durationDays: number): string {
   const base = new Date(`${joiningDate}T00:00:00.000Z`);
   if (Number.isNaN(base.getTime()) || durationDays <= 0) {

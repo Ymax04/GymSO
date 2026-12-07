@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient, hasSupabaseAdminEnv } from "@/lib/supabase/admin";
 import { createGymSchema } from "@/lib/validations";
 
 export interface ActionResult<T = unknown> {
@@ -84,4 +85,83 @@ export async function acceptInvitationAction(input: {
 
   const row = Array.isArray(data) ? data[0] : data;
   return { ok: true, data: row };
+}
+
+export async function registerInvitedAccountAction(input: {
+  token: string;
+  password: string;
+  fullName?: string;
+  phone?: string;
+}): Promise<ActionResult<{ gym_slug: string; role: "member" | "trainer" }>> {
+  const token = input.token.trim();
+  const password = input.password;
+  if (!token || password.length < 8 || password.length > 128) {
+    return { ok: false, error: "Invitation token or password is invalid." };
+  }
+  if (!hasSupabaseAdminEnv()) {
+    return {
+      ok: false,
+      error: "Member account activation is unavailable. Configure SUPABASE_SERVICE_ROLE_KEY on the server.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data: previewData, error: previewError } = await supabase.rpc(
+    "get_invitation_preview",
+    { p_token: token }
+  );
+  const preview = Array.isArray(previewData) ? previewData[0] : previewData;
+  const invitationRole =
+    preview?.role === "member" || preview?.role === "trainer"
+      ? preview.role
+      : null;
+  if (
+    previewError ||
+    !preview ||
+    !invitationRole ||
+    preview.status !== "pending"
+  ) {
+    return {
+      ok: false,
+      error: previewError?.message ?? "This member invitation is invalid, expired, or already used.",
+    };
+  }
+
+  const cleanName = input.fullName?.trim().slice(0, 100) || preview.full_name || "";
+  const cleanPhone = input.phone?.trim().slice(0, 30) || "";
+  const admin = createAdminClient();
+  const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    email: preview.email,
+    password,
+    email_confirm: true,
+    user_metadata: { full_name: cleanName, phone: cleanPhone },
+  });
+  if (authError || !authData.user) {
+    return { ok: false, error: authError?.message ?? "Could not create the member account." };
+  }
+
+  const { data: gymSlug, error: acceptError } = await admin.rpc(
+    "accept_member_invitation_as_admin",
+    {
+      p_token: token,
+      p_user_id: authData.user.id,
+      p_full_name: cleanName || null,
+      p_phone: cleanPhone || null,
+    }
+  );
+
+  if (acceptError || !gymSlug) {
+    const { error: cleanupError } = await admin.auth.admin.deleteUser(authData.user.id);
+    return {
+      ok: false,
+      error: cleanupError
+        ? `${acceptError?.message ?? "Could not accept this invitation."} Account cleanup failed: ${cleanupError.message}`
+        : acceptError?.message ?? "Could not accept this invitation.",
+    };
+  }
+
+  return {
+    ok: true,
+    data: { gym_slug: gymSlug, role: invitationRole },
+  };
 }

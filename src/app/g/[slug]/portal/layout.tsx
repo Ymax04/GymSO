@@ -1,5 +1,6 @@
 import { requireMemberPortalContext } from "@/lib/auth";
 import { AppShell, type NavItem } from "@/components/layout/app-shell";
+import { AttendanceRealtimeRefresh } from "@/components/attendance-realtime-refresh";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function MemberPortalLayout({
       userRole="member"
       signOutRedirect={`/g/${gym.slug}`}
     >
+      <AttendanceRealtimeRefresh gymId={gym.id} />
       {children}
     </AppShell>
   );

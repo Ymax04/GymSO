@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { ResendOwnerVerification } from "@/components/auth/resend-owner-verification";
 
 interface LoginFormProps {
   nextPath?: string;
@@ -158,6 +159,7 @@ export function LoginForm({ nextPath, initialError }: LoginFormProps) {
           Create your gym account
         </Link>
       </p>
+      <ResendOwnerVerification email={email} />
     </form>
   );
 }

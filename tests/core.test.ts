@@ -4,12 +4,16 @@ import {
   computeExpiryDate,
   getDaysRemaining,
   getMemberEffectiveStatus,
+  getMemberLoginEmail,
   getSafeContrastText,
+  getVisitStreak,
   isMembershipExpired,
   slugifyGymName,
 } from "../src/lib/utils.ts";
 import {
   createGymSchema,
+  createMemberAccountSchema,
+  dietPlanSchema,
   memberSchema,
   paymentSchema,
   workoutPlanSchema,
@@ -47,6 +51,18 @@ test("getSafeContrastText chooses readable foreground color", () => {
   assert.equal(getSafeContrastText("#F8FAFC"), "#0F172A");
 });
 
+test("member login identities are gym-scoped and visit streaks deduplicate dates", () => {
+  assert.equal(
+    getMemberLoginEmail("550e8400-e29b-41d4-a716-446655440000", "Sam.Rivera"),
+    "member.550e8400-e29b-41d4-a716-446655440000.sam.rivera@accounts.gymso.app"
+  );
+  assert.equal(
+    getVisitStreak(["2026-03-03", "2026-03-02", "2026-03-02"], "2026-03-03"),
+    2
+  );
+  assert.equal(getVisitStreak(["2026-03-01"], "2026-03-03"), 0);
+});
+
 test("Zod schemas reject invalid inputs and accept valid tenant payloads", () => {
   assert.equal(
     createGymSchema.safeParse({
@@ -76,6 +92,48 @@ test("Zod schemas reject invalid inputs and accept valid tenant payloads", () =>
       status: "active",
     }).success,
     true
+  );
+
+  assert.equal(
+    createMemberAccountSchema.safeParse({
+      full_name: "Sam Rivera",
+      email: "sam@example.com",
+      username: "sam.rivera",
+      password: "safe-password-123",
+      joining_date: "2026-03-01",
+      payment_status: "paid",
+      status: "active",
+    }).success,
+    true
+  );
+  assert.equal(
+    createMemberAccountSchema.safeParse({
+      full_name: "Sam Rivera",
+      email: "sam@example.com",
+      username: "sa",
+      password: "short",
+      joining_date: "2026-03-01",
+      payment_status: "paid",
+      status: "active",
+    }).success,
+    false
+  );
+
+  assert.equal(
+    dietPlanSchema.safeParse({
+      title: "Balanced Plan",
+      chart: [{ meal: "Breakfast", time: "8:00", foods: "Oats and eggs" }],
+      is_active: true,
+    }).success,
+    true
+  );
+  assert.equal(
+    dietPlanSchema.safeParse({
+      title: "Balanced Plan",
+      chart: [],
+      is_active: true,
+    }).success,
+    false
   );
 
   assert.equal(

@@ -69,6 +69,8 @@ export interface Member {
   id: string;
   gym_id: string;
   user_id: string | null;
+  username: string | null;
+  assigned_trainer_id: string | null;
   membership_plan_id: string | null;
   full_name: string;
   email: string;
@@ -81,6 +83,7 @@ export interface Member {
   created_at: string;
   updated_at: string;
   membership_plan?: Pick<MembershipPlan, "id" | "name" | "price" | "currency" | "duration_days"> | null;
+  assigned_trainer?: Pick<Profile, "id" | "full_name"> | null;
 }
 
 export interface MemberInvitation {
@@ -119,11 +122,45 @@ export interface AttendanceRecord {
   gym_id: string;
   member_id: string;
   checked_in_at: string;
+  checked_out_at: string | null;
   check_in_date: string;
   recorded_by: string | null;
   notes: string | null;
   created_at: string;
   member?: Pick<Member, "id" | "full_name" | "email" | "status" | "expiry_date"> | null;
+}
+
+export interface DietPlan {
+  id: string;
+  gym_id: string;
+  created_by: string | null;
+  title: string;
+  description: string | null;
+  chart: DietPlanEntry[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DietPlanEntry {
+  meal: string;
+  time?: string;
+  foods: string;
+  notes?: string;
+}
+
+export interface DietAssignment {
+  id: string;
+  gym_id: string;
+  member_id: string;
+  diet_plan_id: string;
+  assigned_by: string | null;
+  start_date: string;
+  end_date: string | null;
+  status: "active" | "completed" | "archived";
+  created_at: string;
+  diet_plan?: DietPlan | null;
+  member?: Pick<Member, "id" | "full_name"> | null;
 }
 
 export interface PaymentRecord {

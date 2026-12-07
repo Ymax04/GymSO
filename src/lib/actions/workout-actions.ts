@@ -4,12 +4,92 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireMemberPortalContext, requireStaffContext } from "@/lib/auth";
 import {
+  dietAssignmentSchema,
+  dietPlanSchema,
   workoutAssignmentSchema,
   workoutLogSchema,
   workoutPlanSchema,
 } from "@/lib/validations";
 import { getTodayIsoDate } from "@/lib/utils";
 import type { ActionResult } from "./auth-actions";
+
+export async function createDietPlanAction(
+  input: unknown
+): Promise<ActionResult<{ id: string }>> {
+  const ctx = await requireStaffContext(["gym_owner", "trainer"]);
+  const parsed = dietPlanSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid diet plan" };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("diet_plans")
+    .insert({
+      gym_id: ctx.gym!.id,
+      created_by: ctx.userId,
+      title: parsed.data.title,
+      description: parsed.data.description || null,
+      chart: parsed.data.chart,
+      is_active: parsed.data.is_active,
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath("/dashboard/workouts");
+  return { ok: true, data: { id: data.id } };
+}
+
+export async function assignDietPlanAction(input: unknown): Promise<ActionResult> {
+  const ctx = await requireStaffContext(["gym_owner", "trainer"]);
+  const parsed = dietAssignmentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid diet assignment" };
+  }
+
+  const supabase = await createClient();
+  const [{ data: member }, { data: plan }] = await Promise.all([
+    supabase
+      .from("members")
+      .select("id")
+      .eq("id", parsed.data.member_id)
+      .eq("gym_id", ctx.gym!.id)
+      .maybeSingle(),
+    supabase
+      .from("diet_plans")
+      .select("id")
+      .eq("id", parsed.data.diet_plan_id)
+      .eq("gym_id", ctx.gym!.id)
+      .eq("is_active", true)
+      .maybeSingle(),
+  ]);
+
+  if (!member || !plan) {
+    return { ok: false, error: "Member or active diet plan not found in your gym." };
+  }
+
+  const { error } = await supabase.from("diet_assignments").insert({
+    gym_id: ctx.gym!.id,
+    member_id: member.id,
+    diet_plan_id: plan.id,
+    assigned_by: ctx.userId,
+    start_date: parsed.data.start_date,
+    end_date: parsed.data.end_date || null,
+    status: "active",
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath("/dashboard/workouts");
+  revalidatePath(`/g/${ctx.gym!.slug}/portal`);
+  return { ok: true };
+}
 
 export async function createWorkoutPlanAction(
   input: unknown

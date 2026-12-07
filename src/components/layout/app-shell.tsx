@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -94,6 +94,15 @@ export function AppShell({
   const primaryColor = branding?.primary_color || "#0F172A";
   const secondaryColor = branding?.secondary_color || "#2563EB";
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [mobileOpen]);
+
   const isNavActive = (item: NavItem) => {
     if (item.exact) {
       return pathname === item.href;
@@ -112,7 +121,7 @@ export function AppShell({
         />
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-4">
         {navItems.map((item) => {
           const Icon = ICON_MAP[item.icon] ?? Building2;
           const active = isNavActive(item);
@@ -189,7 +198,7 @@ export function AppShell({
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 h-full w-72 max-w-[85vw] bg-white shadow-2xl">
+          <aside className="relative z-10 h-dvh w-72 max-w-[85vw] bg-white shadow-2xl">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
@@ -206,7 +215,7 @@ export function AppShell({
       {/* Main Content */}
       <div className="lg:pl-64">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -234,7 +243,7 @@ export function AppShell({
           {headerAction ? <div>{headerAction}</div> : null}
         </header>
 
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
           {children}
         </main>
       </div>

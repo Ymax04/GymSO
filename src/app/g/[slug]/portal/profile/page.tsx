@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireMemberPortalContext } from "@/lib/auth";
 import { formatCurrency, formatDate, getMemberEffectiveStatus } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
+import { MemberAvatarUpload } from "@/components/portal/member-avatar-upload";
 import type { PaymentRecord } from "@/types/database";
 
 export default async function MemberProfilePage({
@@ -10,7 +11,7 @@ export default async function MemberProfilePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { gym, member } = await requireMemberPortalContext(slug);
+  const { ctx, gym, member } = await requireMemberPortalContext(slug);
   const supabase = await createClient();
 
   const { data: payments } = await supabase
@@ -19,6 +20,12 @@ export default async function MemberProfilePage({
     .eq("gym_id", gym.id)
     .eq("member_id", member.id)
     .order("payment_date", { ascending: false });
+
+  const { data: avatar } = member.user_id && ctx.profile.avatar_url
+    ? await supabase.storage
+        .from("member-avatars")
+        .createSignedUrl(ctx.profile.avatar_url, 3600)
+    : { data: null };
 
   const effStatus = getMemberEffectiveStatus(member);
   const paymentRows = (payments ?? []) as PaymentRecord[];
@@ -34,21 +41,44 @@ export default async function MemberProfilePage({
         </p>
       </div>
 
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+        <h2 className="text-base font-semibold text-slate-900">Profile Photo</h2>
+        <div className="mt-4">
+          <MemberAvatarUpload
+            userId={ctx.userId}
+            avatarUrl={avatar?.signedUrl ?? null}
+            fullName={member.full_name}
+          />
+        </div>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
           <h2 className="text-base font-semibold text-slate-900">Personal Details</h2>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="text-slate-500">Full Name</dt>
-              <dd className="font-medium text-slate-900">{member.full_name}</dd>
+          <dl className="mt-4 min-w-0 space-y-3 text-sm">
+            <div className="flex min-w-0 justify-between gap-3 border-b border-slate-100 pb-2.5">
+              <dt className="shrink-0 text-slate-500">Full Name</dt>
+              <dd className="min-w-0 break-words text-right font-medium text-slate-900">
+                {member.full_name}
+              </dd>
             </div>
-            <div className="flex justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="text-slate-500">Email</dt>
-              <dd className="font-medium text-slate-900">{member.email}</dd>
+            <div className="flex min-w-0 justify-between gap-3 border-b border-slate-100 pb-2.5">
+              <dt className="shrink-0 text-slate-500">Email</dt>
+              <dd className="min-w-0 break-all text-right font-medium text-slate-900">
+                {member.email}
+              </dd>
             </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">Phone</dt>
-              <dd className="font-medium text-slate-900">{member.phone || "—"}</dd>
+            <div className="flex min-w-0 justify-between gap-3">
+              <dt className="shrink-0 text-slate-500">Phone</dt>
+              <dd className="min-w-0 break-words text-right font-medium text-slate-900">
+                {member.phone || "—"}
+              </dd>
+            </div>
+            <div className="flex min-w-0 justify-between gap-3">
+              <dt className="shrink-0 text-slate-500">Assigned Trainer</dt>
+              <dd className="min-w-0 break-words text-right font-medium text-slate-900">
+                {member.assigned_trainer?.full_name ?? "Not assigned"}
+              </dd>
             </div>
           </dl>
         </div>
@@ -57,33 +87,33 @@ export default async function MemberProfilePage({
           <h2 className="text-base font-semibold text-slate-900">
             Membership Validity
           </h2>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="text-slate-500">Plan</dt>
-              <dd className="font-medium text-slate-900">
+          <dl className="mt-4 min-w-0 space-y-3 text-sm">
+            <div className="flex min-w-0 justify-between gap-3 border-b border-slate-100 pb-2.5">
+              <dt className="shrink-0 text-slate-500">Plan</dt>
+              <dd className="min-w-0 break-words text-right font-medium text-slate-900">
                 {member.membership_plan?.name ?? "No plan assigned"}
               </dd>
             </div>
-            <div className="flex justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="text-slate-500">Status</dt>
+            <div className="flex min-w-0 justify-between gap-3 border-b border-slate-100 pb-2.5">
+              <dt className="shrink-0 text-slate-500">Status</dt>
               <dd>
                 <StatusBadge value={effStatus} />
               </dd>
             </div>
-            <div className="flex justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="text-slate-500">Joining Date</dt>
-              <dd className="font-medium text-slate-900">
+            <div className="flex min-w-0 justify-between gap-3 border-b border-slate-100 pb-2.5">
+              <dt className="shrink-0 text-slate-500">Joining Date</dt>
+              <dd className="min-w-0 break-words text-right font-medium text-slate-900">
                 {formatDate(member.joining_date)}
               </dd>
             </div>
-            <div className="flex justify-between gap-4 border-b border-slate-100 pb-2.5">
-              <dt className="text-slate-500">Expiry Date</dt>
-              <dd className="font-medium text-slate-900">
+            <div className="flex min-w-0 justify-between gap-3 border-b border-slate-100 pb-2.5">
+              <dt className="shrink-0 text-slate-500">Expiry Date</dt>
+              <dd className="min-w-0 break-words text-right font-medium text-slate-900">
                 {formatDate(member.expiry_date)}
               </dd>
             </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500">Payment Status</dt>
+            <div className="flex min-w-0 justify-between gap-3">
+              <dt className="shrink-0 text-slate-500">Payment Status</dt>
               <dd>
                 <StatusBadge value={member.payment_status} />
               </dd>

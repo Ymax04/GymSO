@@ -207,6 +207,7 @@ export function AttendanceManager({
                   <th className="px-5 py-3">Member</th>
                   <th className="px-5 py-3">Check-in Date</th>
                   <th className="px-5 py-3">Timestamp</th>
+                  <th className="px-5 py-3">Visit</th>
                   <th className="px-5 py-3">Membership</th>
                   <th className="px-5 py-3">Notes</th>
                   <th className="px-5 py-3 text-right">Action</th>
@@ -226,6 +227,17 @@ export function AttendanceManager({
                     </td>
                     <td className="px-5 py-3.5 text-xs text-slate-500">
                       {formatDateTime(row.checked_in_at)}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      {row.checked_out_at ? (
+                        <span className="text-xs text-slate-500">
+                          Out {formatDateTime(row.checked_out_at)}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                          In now
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3.5">
                       {row.member ? (

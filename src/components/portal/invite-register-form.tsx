@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { registerInvitedAccountAction } from "@/lib/actions/auth-actions";
 import type { InvitationPreview } from "@/types/database";
 
 interface InviteRegisterFormProps {
@@ -23,7 +23,6 @@ export function InviteRegisterForm({
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [needsConfirm, setNeedsConfirm] = useState(false);
 
   const completeAcceptance = async (
     supabase: ReturnType<typeof createClient>
@@ -58,40 +57,28 @@ export function InviteRegisterForm({
       const supabase = createClient();
 
       if (mode === "register") {
-        if (password.length < 6) {
-          setError("Password must be at least 6 characters.");
+        if (password.length < 8) {
+          setError("Password must be at least 8 characters.");
           setLoading(false);
           return;
         }
-        const appOrigin =
-          typeof window !== "undefined" ? window.location.origin : "";
-
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: preview.email,
+        const result = await registerInvitedAccountAction({
+          token,
           password,
-          options: {
-            emailRedirectTo: `${appOrigin}/auth/callback`,
-            data: {
-              invite_token: token,
-              full_name: fullName.trim(),
-              phone: phone.trim(),
-            },
-          },
+          fullName,
+          phone,
         });
-
-        if (signUpError) {
-          setError(signUpError.message);
+        if (!result.ok || !result.data) {
+          setError(result.error ?? "Unable to activate this account.");
           setLoading(false);
           return;
         }
-
-        if (data.session) {
-          await completeAcceptance(supabase);
-          return;
+        if (result.data.role === "member") {
+          router.push(`/g/${result.data.gym_slug}/portal`);
+        } else {
+          router.push("/dashboard");
         }
-
-        setNeedsConfirm(true);
-        setLoading(false);
+        router.refresh();
         return;
       }
 
@@ -113,29 +100,6 @@ export function InviteRegisterForm({
       setLoading(false);
     }
   };
-
-  if (needsConfirm) {
-    return (
-      <div className="space-y-4 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-          <CheckCircle2 className="h-6 w-6" />
-        </div>
-        <h2 className="text-lg font-semibold text-slate-900">
-          Confirm your email to activate access
-        </h2>
-        <p className="text-sm text-slate-600">
-          We sent a verification link to <strong>{preview.email}</strong>. Click it to
-          finish joining <strong>{preview.gym_name}</strong>.
-        </p>
-        <Link
-          href={`/g/${preview.gym_slug}`}
-          className="inline-block rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          Back to {preview.gym_name} Login
-        </Link>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-4">
@@ -215,7 +179,7 @@ export function InviteRegisterForm({
           <input
             type="password"
             required
-            minLength={6}
+            minLength={mode === "register" ? 8 : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Minimum 6 characters"

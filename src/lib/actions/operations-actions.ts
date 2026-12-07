@@ -2,7 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { requireGymOwnerContext, requireStaffContext } from "@/lib/auth";
+import {
+  requireGymOwnerContext,
+  requireMemberPortalContext,
+  requireStaffContext,
+} from "@/lib/auth";
 import { attendanceSchema, paymentSchema } from "@/lib/validations";
 import { getTodayIsoDate } from "@/lib/utils";
 import type { PaymentStatus } from "@/types/database";
@@ -16,7 +20,6 @@ export async function recordAttendanceAction(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid check-in" };
   }
-
   const supabase = await createClient();
 
   const { data: member } = await supabase
@@ -45,9 +48,52 @@ export async function recordAttendanceAction(
   });
 
   if (error) {
+    if (error.code === "23505") {
+      return { ok: false, error: "This member already has an active gym visit." };
+    }
     return { ok: false, error: error.message };
   }
 
+  revalidatePath("/dashboard/attendance");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function memberCheckInAction(
+  slug: string
+): Promise<ActionResult> {
+  const { gym } = await requireMemberPortalContext(slug);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("member_check_in", {
+    p_gym_slug: gym.slug,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath(`/g/${gym.slug}/portal`);
+  revalidatePath(`/g/${gym.slug}/portal/attendance`);
+  revalidatePath("/dashboard/attendance");
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+export async function memberCheckOutAction(
+  slug: string
+): Promise<ActionResult> {
+  const { gym } = await requireMemberPortalContext(slug);
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("member_check_out", {
+    p_gym_slug: gym.slug,
+  });
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath(`/g/${gym.slug}/portal`);
+  revalidatePath(`/g/${gym.slug}/portal/attendance`);
   revalidatePath("/dashboard/attendance");
   revalidatePath("/dashboard");
   return { ok: true };

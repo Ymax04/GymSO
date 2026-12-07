@@ -11,12 +11,12 @@ GymSO is a full-stack, white-label gym management platform built with **Next.js 
   - KPIs for active members, expired memberships, today's check-ins, and payment totals
   - Member CRUD, status toggling, expiry calculation, and unique member invitation links
   - Membership plan creation and duration management
-  - Daily attendance check-ins and history
+  - Live attendance check-ins, duplicate prevention, automatic two-hour checkout, and visit history
   - Manual payment ledger (cash, card, bank transfer, UPI)
-  - Structured weekly workout plan builder, member assignments, and completion tracking
+  - Structured weekly workout and diet plan builders, member assignments, and completion tracking
 - **Member Portal (`/g/[slug]/portal`):**
-  - Branded login and invitation onboarding (`/g/[slug]/register?invite=...`)
-  - Membership validity card, assigned workout timetable, "Mark Completed" action, workout history, attendance history, and personal payment history
+  - Branded username/password login and invitation onboarding (`/g/[slug]/register?invite=...`); member accounts do not require email verification
+  - Membership validity, assigned trainer, profile photo, visit streak, live check-in timer, assigned workout and diet plans, workout history, and personal payment history
 - **Super Admin Console (`/admin`):**
   - Platform-wide gym overview, member/staff counts, subscription plan/status management, and gym enable/disable controls
 
@@ -26,11 +26,14 @@ GymSO is a full-stack, white-label gym management platform built with **Next.js 
 
 ### 1. Create a Supabase Project (Free Tier)
 1. Create a project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** and run the three migration files in order:
+2. Open **SQL Editor** and run the migration files in order:
    - `supabase/migrations/0001_schema.sql`
    - `supabase/migrations/0002_rls.sql`
    - `supabase/migrations/0003_storage.sql`
-3. In **Authentication → URL Configuration**, add your Site URL (`http://localhost:3000` or your Vercel URL) and Redirect URLs (`http://localhost:3000/auth/callback`, `https://your-app.vercel.app/auth/callback`).
+   - `supabase/migrations/0004_member_accounts_attendance_diets.sql`
+3. Keep email confirmation enabled in Supabase Auth for gym-owner signups. The app provides a resend option and explains the two-emails-per-hour provider limit.
+4. In **Authentication → URL Configuration**, add your Site URL (`http://localhost:3000` or your app URL) and Redirect URLs (`http://localhost:3000/auth/callback`, `https://your-app.example/auth/callback`).
+   The fourth migration enables Supabase `pg_cron` and schedules server-side visit checkouts every minute; the migration requires the free `pg_cron` extension to be available.
 
 ### 2. Configure Environment Variables
 Copy `.env.example` to `.env.local` and fill in your Supabase credentials:
@@ -42,7 +45,10 @@ cp .env.example .env.local
 Required variables:
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY` (server only; required to create member credentials without email verification)
 - `NEXT_PUBLIC_APP_URL`
+
+Never expose `SUPABASE_SERVICE_ROLE_KEY` to browser code or commit its value.
 
 ### 3. Run Locally
 

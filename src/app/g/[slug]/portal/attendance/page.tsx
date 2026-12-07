@@ -1,8 +1,6 @@
-import { CalendarCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { requireMemberPortalContext } from "@/lib/auth";
-import { formatDate, formatDateTime } from "@/lib/utils";
-import { StatusBadge } from "@/components/ui/badge";
+import { MemberAttendancePanel } from "@/components/portal/member-attendance-panel";
 import type { AttendanceRecord } from "@/types/database";
 
 export default async function MemberAttendancePage({
@@ -23,59 +21,24 @@ export default async function MemberAttendancePage({
     .limit(100);
 
   const records = (data ?? []) as AttendanceRecord[];
+  const activeVisit = records.find((record) => !record.checked_out_at) ?? null;
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Attendance History
+          Gym Attendance
         </h1>
         <p className="text-sm text-slate-500">
-          Your recorded gym check-ins at {gym.name}.
+          Check in when you arrive and keep track of your visits to {gym.name}.
         </p>
       </div>
-
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        {records.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <CalendarCheck className="mx-auto h-8 w-8 text-slate-300" />
-            <p className="mt-2 text-sm font-medium text-slate-700">
-              No check-ins recorded yet
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-5 py-3">Date</th>
-                  <th className="px-5 py-3">Checked In At</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Notes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {records.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/60">
-                    <td className="px-5 py-3.5 font-medium text-slate-900">
-                      {formatDate(row.check_in_date)}
-                    </td>
-                    <td className="px-5 py-3.5 text-slate-600">
-                      {formatDateTime(row.checked_in_at)}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <StatusBadge value="active" label="Checked In" />
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-slate-500">
-                      {row.notes || "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <MemberAttendancePanel
+        gymSlug={gym.slug}
+        brandSecondaryColor={gym.secondary_color}
+        activeVisit={activeVisit}
+        records={records}
+      />
     </div>
   );
 }

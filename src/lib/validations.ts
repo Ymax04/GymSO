@@ -53,6 +53,14 @@ export const membershipPlanSchema = z.object({
 export const memberSchema = z.object({
   full_name: z.string().trim().min(1, "Member name is required").max(100),
   email: z.string().trim().toLowerCase().email("Valid email address is required"),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9._-]{2,31}$/, "Username must be 3-32 characters using letters, numbers, dots, underscores or hyphens")
+    .optional()
+    .or(z.literal("")),
+  assigned_trainer_id: z.string().uuid("Invalid trainer").optional().or(z.literal("")),
   phone: optionalPhone,
   membership_plan_id: z.string().uuid("Invalid membership plan").optional().or(z.literal("")),
   joining_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid joining date"),
@@ -60,6 +68,15 @@ export const memberSchema = z.object({
   payment_status: z.enum(["paid", "pending", "overdue"]),
   status: z.enum(["active", "inactive"]),
   notes: z.string().trim().max(500).optional().or(z.literal("")),
+});
+
+export const createMemberAccountSchema = memberSchema.extend({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9._-]{2,31}$/, "Username must be 3-32 characters using letters, numbers, dots, underscores or hyphens"),
+  password: z.string().min(8, "Member password must be at least 8 characters").max(128),
 });
 
 export const invitationSchema = z.object({
@@ -122,6 +139,25 @@ export const workoutLogSchema = z.object({
   day_label: z.string().trim().min(1).max(60),
   completed_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   notes: z.string().trim().max(300).optional().or(z.literal("")),
+});
+
+export const dietPlanSchema = z.object({
+  title: z.string().trim().min(2, "Diet plan title is required").max(100),
+  description: z.string().trim().max(500).optional().or(z.literal("")),
+  chart: z.array(z.object({
+    meal: z.string().trim().min(1, "Meal name is required").max(60),
+    time: z.string().trim().max(30).optional().or(z.literal("")),
+    foods: z.string().trim().min(1, "Add foods for each meal").max(500),
+    notes: z.string().trim().max(240).optional().or(z.literal("")),
+  })).min(1, "Add at least one meal"),
+  is_active: z.boolean().default(true),
+});
+
+export const dietAssignmentSchema = z.object({
+  member_id: z.string().uuid("Select a valid member"),
+  diet_plan_id: z.string().uuid("Select a valid diet plan"),
+  start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
 });
 
 export const adminGymUpdateSchema = z.object({

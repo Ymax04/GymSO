@@ -261,8 +261,14 @@ export default async function DashboardOverviewPage() {
                       {formatDateTime(row.checked_in_at)}
                     </p>
                   </div>
-                  <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                    {formatDate(row.check_in_date)}
+                  <span
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                      row.checked_out_at
+                        ? "bg-slate-100 text-slate-700"
+                        : "bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {row.checked_out_at ? formatDate(row.check_in_date) : "In now"}
                   </span>
                 </div>
               ))

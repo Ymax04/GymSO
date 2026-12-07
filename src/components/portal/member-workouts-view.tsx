@@ -1,12 +1,62 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Dumbbell, Loader2 } from "lucide-react";
 import { markWorkoutCompletedAction } from "@/lib/actions/workout-actions";
 import { formatDate, formatDateTime, getTodayIsoDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
 import type { WorkoutAssignment, WorkoutLog } from "@/types/database";
+
+function getRestSeconds(rest: string | undefined): number | null {
+  if (!rest) return null;
+  const match = rest.match(/(\d+)\s*(m|min|minutes?|s|sec|seconds?)?/i);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return /^m/i.test(match[2] ?? "") ? value * 60 : value;
+}
+
+function RestTimer({ rest }: { rest: string | undefined }) {
+  const initialSeconds = getRestSeconds(rest);
+  const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running || secondsLeft === null) return;
+    if (secondsLeft === 0) return;
+    const timer = window.setTimeout(
+      () => setSecondsLeft((remaining) => Math.max((remaining ?? 1) - 1, 0)),
+      1000
+    );
+    return () => window.clearTimeout(timer);
+  }, [running, secondsLeft]);
+
+  if (initialSeconds === null) return <span>{rest || "—"}</span>;
+  const display = `${Math.floor((secondsLeft ?? initialSeconds) / 60)
+    .toString()
+    .padStart(2, "0")}:${((secondsLeft ?? initialSeconds) % 60)
+    .toString()
+    .padStart(2, "0")}`;
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (secondsLeft === 0) {
+          setSecondsLeft(initialSeconds);
+          setRunning(true);
+        } else if (running) {
+          setRunning(false);
+        } else {
+          setRunning(true);
+        }
+      }}
+      className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+    >
+      {secondsLeft === 0 ? "Rest complete · Restart" : running ? `Stop ${display}` : `${rest} · Start`}
+    </button>
+  );
+}
 
 interface MemberWorkoutsViewProps {
   gymSlug: string;
@@ -191,6 +241,7 @@ export function MemberWorkoutsView({
                                 <th className="px-4 py-2.5 font-semibold">Sets</th>
                                 <th className="px-4 py-2.5 font-semibold">Reps</th>
                                 <th className="px-4 py-2.5 font-semibold">Rest</th>
+                                <th className="px-4 py-2.5 font-semibold">Instructions</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -202,7 +253,10 @@ export function MemberWorkoutsView({
                                   <td className="px-4 py-2.5 text-slate-600">{ex.sets}</td>
                                   <td className="px-4 py-2.5 text-slate-600">{ex.reps}</td>
                                   <td className="px-4 py-2.5 text-slate-500">
-                                    {ex.rest || "—"}
+                                    <RestTimer rest={ex.rest} />
+                                  </td>
+                                  <td className="px-4 py-2.5 text-slate-500">
+                                    {ex.notes || "—"}
                                   </td>
                                 </tr>
                               ))}

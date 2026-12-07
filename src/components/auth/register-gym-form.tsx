@@ -7,6 +7,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { slugifyGymName } from "@/lib/utils";
 import { createGymSchema } from "@/lib/validations";
+import { ResendOwnerVerification } from "@/components/auth/resend-owner-verification";
 
 export function RegisterGymForm() {
   const router = useRouter();
@@ -70,7 +71,14 @@ export function RegisterGymForm() {
       });
 
       if (signUpError) {
-        setError(signUpError.message);
+        const rateLimited =
+          signUpError.status === 429 ||
+          /rate.?limit|too many|emails per hour/i.test(signUpError.message);
+        setError(
+          rateLimited
+            ? "Email delivery is temporarily limited to 2 messages per hour. Please wait before trying again."
+            : signUpError.message
+        );
         setLoading(false);
         return;
       }
@@ -120,6 +128,7 @@ export function RegisterGymForm() {
           We sent a verification link to <strong>{email}</strong>. Click the link in
           your inbox to verify your account and open your GymSO owner dashboard.
         </p>
+        <ResendOwnerVerification email={email} />
         <Link
           href="/login"
           className="inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"

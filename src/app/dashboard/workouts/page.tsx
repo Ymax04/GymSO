@@ -1,7 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireStaffContext } from "@/lib/auth";
 import { WorkoutsManager } from "@/components/dashboard/workouts-manager";
+import { DietPlansManager } from "@/components/dashboard/diet-plans-manager";
 import type {
+  DietAssignment,
+  DietPlan,
   Member,
   WorkoutAssignment,
   WorkoutLog,
@@ -13,7 +16,7 @@ export default async function WorkoutsPage() {
   const gym = ctx.gym!;
   const supabase = await createClient();
 
-  const [plansRes, assignmentsRes, logsRes, membersRes] = await Promise.all([
+  const [plansRes, assignmentsRes, logsRes, membersRes, dietPlansRes, dietAssignmentsRes] = await Promise.all([
     supabase
       .from("workout_plans")
       .select("*")
@@ -40,15 +43,33 @@ export default async function WorkoutsPage() {
       .eq("gym_id", gym.id)
       .eq("status", "active")
       .order("full_name", { ascending: true }),
+    supabase
+      .from("diet_plans")
+      .select("*")
+      .eq("gym_id", gym.id)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("diet_assignments")
+      .select("*, member:members(id, full_name), diet_plan:diet_plans(*)")
+      .eq("gym_id", gym.id)
+      .order("created_at", { ascending: false }),
   ]);
 
   return (
-    <WorkoutsManager
-      brandSecondaryColor={gym.secondary_color}
-      plans={(plansRes.data ?? []) as WorkoutPlan[]}
-      assignments={(assignmentsRes.data ?? []) as WorkoutAssignment[]}
-      logs={(logsRes.data ?? []) as WorkoutLog[]}
-      members={(membersRes.data ?? []) as Member[]}
-    />
+    <div className="space-y-8">
+      <WorkoutsManager
+        brandSecondaryColor={gym.secondary_color}
+        plans={(plansRes.data ?? []) as WorkoutPlan[]}
+        assignments={(assignmentsRes.data ?? []) as WorkoutAssignment[]}
+        logs={(logsRes.data ?? []) as WorkoutLog[]}
+        members={(membersRes.data ?? []) as Member[]}
+      />
+      <DietPlansManager
+        brandSecondaryColor={gym.secondary_color}
+        plans={(dietPlansRes.data ?? []) as DietPlan[]}
+        assignments={(dietAssignmentsRes.data ?? []) as DietAssignment[]}
+        members={(membersRes.data ?? []) as Array<{ id: string; full_name: string }>}
+      />
+    </div>
   );
 }

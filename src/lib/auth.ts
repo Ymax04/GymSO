@@ -47,7 +47,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
 
   return {
     userId: user.id,
-    email: user.email ?? profile.email,
+    email: profile.email || user.email || "",
     profile,
     gym,
   };
@@ -139,7 +139,7 @@ export async function requireMemberPortalContext(slug: string): Promise<{
   const supabase = await createClient();
   const { data: member } = await supabase
     .from("members")
-    .select("*, membership_plan:membership_plans(id, name, price, currency, duration_days)")
+    .select("*, membership_plan:membership_plans(id, name, price, currency, duration_days), assigned_trainer:profiles!members_assigned_trainer_id_fkey(id, full_name)")
     .eq("gym_id", ctx.gym.id)
     .eq("user_id", ctx.userId)
     .maybeSingle<Member>();

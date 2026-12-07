@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireStaffContext } from "@/lib/auth";
-import { memberSchema } from "@/lib/validations";
-import { computeExpiryDate } from "@/lib/utils";
+import { createMemberAccountSchema, memberSchema } from "@/lib/validations";
+import { computeExpiryDate, getMemberLoginEmail } from "@/lib/utils";
+import { createAdminClient, hasSupabaseAdminEnv } from "@/lib/supabase/admin";
 import type { ActionResult } from "./auth-actions";
 
 async function resolveExpiryDate(
@@ -13,12 +14,9 @@ async function resolveExpiryDate(
   planId: string | undefined,
   joiningDate: string,
   explicitExpiry: string | undefined
-): Promise<string | null> {
-  if (explicitExpiry) {
-    return explicitExpiry;
-  }
+): Promise<{ expiryDate: string | null; validPlan: boolean }> {
   if (!planId) {
-    return null;
+    return { expiryDate: explicitExpiry ?? null, validPlan: true };
   }
   const { data: plan } = await supabase
     .from("membership_plans")
@@ -28,29 +26,56 @@ async function resolveExpiryDate(
     .maybeSingle();
 
   if (!plan) {
-    return null;
+    return { expiryDate: null, validPlan: false };
   }
-  return computeExpiryDate(joiningDate, plan.duration_days);
+  return {
+    expiryDate: explicitExpiry || computeExpiryDate(joiningDate, plan.duration_days),
+    validPlan: true,
+  };
 }
 
 export async function createMemberAction(
   input: unknown
 ): Promise<ActionResult<{ id: string }>> {
   const ctx = await requireStaffContext(["gym_owner", "trainer"]);
-  const parsed = memberSchema.safeParse(input);
+  const parsed = createMemberAccountSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid member details" };
   }
+  if (!hasSupabaseAdminEnv()) {
+    return {
+      ok: false,
+      error: "Member login setup is unavailable. Configure SUPABASE_SERVICE_ROLE_KEY on the server.",
+    };
+  }
 
   const supabase = await createClient();
+  const admin = createAdminClient();
+  const assignedTrainerId = parsed.data.assigned_trainer_id || null;
+  if (assignedTrainerId) {
+    const { data: trainer } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("id", assignedTrainerId)
+      .eq("gym_id", ctx.gym!.id)
+      .in("role", ["gym_owner", "trainer"])
+      .eq("is_active", true)
+      .maybeSingle();
+    if (!trainer) {
+      return { ok: false, error: "Select an active owner or trainer from your gym." };
+    }
+  }
   const planId = parsed.data.membership_plan_id || undefined;
-  const expiryDate = await resolveExpiryDate(
+  const expiryResult = await resolveExpiryDate(
     supabase,
     ctx.gym!.id,
     planId,
     parsed.data.joining_date,
     parsed.data.expiry_date || undefined
   );
+  if (!expiryResult.validPlan) {
+    return { ok: false, error: "Selected membership plan does not belong to your gym." };
+  }
 
   const { data, error } = await supabase
     .from("members")
@@ -58,10 +83,12 @@ export async function createMemberAction(
       gym_id: ctx.gym!.id,
       full_name: parsed.data.full_name,
       email: parsed.data.email,
+      username: parsed.data.username,
+      assigned_trainer_id: assignedTrainerId,
       phone: parsed.data.phone || null,
       membership_plan_id: planId ?? null,
       joining_date: parsed.data.joining_date,
-      expiry_date: expiryDate,
+      expiry_date: expiryResult.expiryDate,
       payment_status: parsed.data.payment_status,
       status: parsed.data.status,
       notes: parsed.data.notes || null,
@@ -71,9 +98,55 @@ export async function createMemberAction(
 
   if (error) {
     if (error.message.includes("members_gym_id_email_key") || error.message.includes("duplicate")) {
-      return { ok: false, error: "A member with this email already exists in your gym." };
+      return { ok: false, error: "This email address or username is already in use in your gym." };
     }
     return { ok: false, error: error.message };
+  }
+
+  const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    email: getMemberLoginEmail(ctx.gym!.id, parsed.data.username),
+    password: parsed.data.password,
+    email_confirm: true,
+    user_metadata: { full_name: parsed.data.full_name },
+  });
+
+  if (authError || !authData.user) {
+    const { error: cleanupError } = await admin
+      .from("members")
+      .delete()
+      .eq("id", data.id)
+      .eq("gym_id", ctx.gym!.id);
+    return {
+      ok: false,
+      error: cleanupError
+        ? `Could not create the member login (${authError?.message ?? "Auth user was not returned"}); also failed to remove the incomplete member record: ${cleanupError.message}`
+        : authError?.message ?? "Could not create the member login.",
+    };
+  }
+
+  const { error: linkError } = await supabase.rpc("link_member_auth_account", {
+    p_member_id: data.id,
+    p_user_id: authData.user.id,
+    p_username: parsed.data.username,
+  });
+
+  if (linkError) {
+    const { error: authCleanupError } = await admin.auth.admin.deleteUser(authData.user.id);
+    const { error: memberCleanupError } = await admin
+      .from("members")
+      .delete()
+      .eq("id", data.id)
+      .eq("gym_id", ctx.gym!.id);
+    const cleanupErrors = [
+      authCleanupError?.message,
+      memberCleanupError?.message,
+    ].filter(Boolean);
+    return {
+      ok: false,
+      error: cleanupErrors.length
+        ? `${linkError.message} Cleanup also failed: ${cleanupErrors.join("; ")}`
+        : linkError.message,
+    };
   }
 
   revalidatePath("/dashboard/members");
@@ -92,24 +165,42 @@ export async function updateMemberAction(
   }
 
   const supabase = await createClient();
+  const assignedTrainerId = parsed.data.assigned_trainer_id || null;
+  if (assignedTrainerId) {
+    const { data: trainer } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("id", assignedTrainerId)
+      .eq("gym_id", ctx.gym!.id)
+      .in("role", ["gym_owner", "trainer"])
+      .eq("is_active", true)
+      .maybeSingle();
+    if (!trainer) {
+      return { ok: false, error: "Select an active owner or trainer from your gym." };
+    }
+  }
   const planId = parsed.data.membership_plan_id || undefined;
-  const expiryDate = await resolveExpiryDate(
+  const expiryResult = await resolveExpiryDate(
     supabase,
     ctx.gym!.id,
     planId,
     parsed.data.joining_date,
     parsed.data.expiry_date || undefined
   );
+  if (!expiryResult.validPlan) {
+    return { ok: false, error: "Selected membership plan does not belong to your gym." };
+  }
 
   const { error } = await supabase
     .from("members")
     .update({
       full_name: parsed.data.full_name,
       email: parsed.data.email,
+      assigned_trainer_id: assignedTrainerId,
       phone: parsed.data.phone || null,
       membership_plan_id: planId ?? null,
       joining_date: parsed.data.joining_date,
-      expiry_date: expiryDate,
+      expiry_date: expiryResult.expiryDate,
       payment_status: parsed.data.payment_status,
       status: parsed.data.status,
       notes: parsed.data.notes || null,
