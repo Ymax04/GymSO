@@ -1,7 +1,24 @@
 -- Gym-local statement periods, private PDF metadata, and durable workout completion state.
 
 ALTER TABLE public.gyms
-  ADD COLUMN IF NOT EXISTS time_zone text NOT NULL DEFAULT 'UTC';
+  ADD COLUMN IF NOT EXISTS time_zone text;
+
+UPDATE public.gyms g
+SET time_zone = 'UTC'
+WHERE btrim(COALESCE(g.time_zone, '')) = ''
+   OR NOT EXISTS (
+     SELECT 1
+     FROM pg_catalog.pg_timezone_names p
+     WHERE p.name = btrim(g.time_zone)
+   );
+
+UPDATE public.gyms g
+SET time_zone = btrim(g.time_zone)
+WHERE g.time_zone IS DISTINCT FROM btrim(g.time_zone);
+
+ALTER TABLE public.gyms
+  ALTER COLUMN time_zone SET DEFAULT 'UTC',
+  ALTER COLUMN time_zone SET NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.gym_statements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -29,12 +46,12 @@ GRANT SELECT, INSERT ON TABLE public.gym_statements TO authenticated;
 DROP POLICY IF EXISTS gym_statements_owner_select ON public.gym_statements;
 CREATE POLICY gym_statements_owner_select ON public.gym_statements
   FOR SELECT TO authenticated
-  USING (public.is_gym_owner(gym_id));
+  USING (public.is_super_admin() OR public.is_gym_owner(gym_id));
 
 DROP POLICY IF EXISTS gym_statements_owner_insert ON public.gym_statements;
 CREATE POLICY gym_statements_owner_insert ON public.gym_statements
   FOR INSERT TO authenticated
-  WITH CHECK (public.is_gym_owner(gym_id));
+  WITH CHECK (public.is_super_admin() OR public.is_gym_owner(gym_id));
 
 CREATE TABLE IF NOT EXISTS public.workout_completions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -72,7 +89,8 @@ DROP POLICY IF EXISTS workout_completions_select ON public.workout_completions;
 CREATE POLICY workout_completions_select ON public.workout_completions
   FOR SELECT TO authenticated
   USING (
-    public.is_gym_staff(gym_id)
+    public.is_super_admin()
+    OR public.is_gym_staff(gym_id)
     OR (gym_id = public.get_my_gym_id() AND member_id = public.get_my_member_id())
   );
 
@@ -232,9 +250,15 @@ BEGIN
         gym_id, member_id, workout_assignment_id, workout_plan_id,
         day_label, completed_date, completed_at
       )
-      VALUES (
+      SELECT
         v_gym_id, v_member_id, p_assignment_id, v_plan_id,
         p_weekday, p_completed_date, now()
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM public.workout_logs wl
+        WHERE wl.gym_id = v_gym_id
+          AND wl.workout_assignment_id = p_assignment_id
+          AND wl.completed_date = p_completed_date
       );
     ELSE
       SELECT * INTO v_completion
@@ -287,16 +311,12 @@ DROP POLICY IF EXISTS payments_delete ON public.payments;
 DROP POLICY IF EXISTS workout_plans_delete ON public.workout_plans;
 DROP POLICY IF EXISTS workout_assignments_delete ON public.workout_assignments;
 DROP POLICY IF EXISTS workout_logs_delete ON public.workout_logs;
-DROP POLICY IF EXISTS workout_logs_insert ON public.workout_logs;
-DROP POLICY IF EXISTS workout_logs_update ON public.workout_logs;
-DROP POLICY IF EXISTS diet_plans_delete ON public.diet_plans;
-DROP POLICY IF EXISTS diet_assignments_delete ON public.diet_assignments;
 
 -- Retain existing workout contents while mapping legacy "Day N" entries to weekdays.
 UPDATE public.workout_plans wp
 SET schedule = (
-  SELECT COALESCE(
-    jsonb_agg(
+  WITH normalized AS (
+    SELECT
       jsonb_set(
         entry.item,
         '{day}',
@@ -314,47 +334,47 @@ SET schedule = (
             ])[((entry.ordinality - 1) % 7) + 1]
           END
         )
-        ORDER BY entry.ordinality
-      ),
-      '[]'::jsonb
-    )
+      ) AS item,
+      entry.ordinality AS source_ordinality
     FROM jsonb_array_elements(wp.schedule) WITH ORDINALITY AS entry(item, ordinality)
   )
-)
-WHERE jsonb_typeof(wp.schedule) = 'array'
-  AND jsonb_array_length(wp.schedule) > 0;
-
-UPDATE public.workout_plans wp
-SET schedule = (
-  SELECT jsonb_agg(
-    jsonb_build_object(
-      'day', weekdays.day,
-      'focus', COALESCE((
-        SELECT entry.item->>'focus'
-        FROM jsonb_array_elements(wp.schedule) WITH ORDINALITY AS entry(item, entry_ordinality)
-        WHERE entry.item->>'day' = weekdays.day
-        ORDER BY entry.entry_ordinality
-        LIMIT 1
-      ), 'Rest day'),
-      'exercises', COALESCE((
-        SELECT jsonb_agg(exercise.item ORDER BY entry.entry_ordinality, exercise.exercise_ordinality)
-        FROM jsonb_array_elements(wp.schedule) WITH ORDINALITY AS entry(item, entry_ordinality)
-        CROSS JOIN LATERAL jsonb_array_elements(
-          CASE
-            WHEN jsonb_typeof(entry.item->'exercises') = 'array' THEN entry.item->'exercises'
-            ELSE '[]'::jsonb
-          END
-        ) WITH ORDINALITY AS exercise(item, exercise_ordinality)
-        WHERE entry.item->>'day' = weekdays.day
-      ), '[]'::jsonb)
-    )
-    ORDER BY weekdays.ordinality
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'day', weekday.day,
+        'focus', COALESCE((
+          SELECT normalized.item->>'focus'
+          FROM normalized
+          WHERE normalized.item->>'day' = weekday.day
+          ORDER BY normalized.source_ordinality
+          LIMIT 1
+        ), 'Rest day'),
+        'exercises', COALESCE((
+          SELECT jsonb_agg(
+            exercise.item
+            ORDER BY normalized.source_ordinality, exercise.exercise_ordinality
+          )
+          FROM normalized
+          CROSS JOIN LATERAL jsonb_array_elements(
+            CASE
+              WHEN jsonb_typeof(normalized.item->'exercises') = 'array'
+                THEN normalized.item->'exercises'
+              ELSE '[]'::jsonb
+            END
+          ) WITH ORDINALITY AS exercise(item, exercise_ordinality)
+          WHERE normalized.item->>'day' = weekday.day
+        ), '[]'::jsonb)
+      )
+      ORDER BY weekday.ordinality
+    ),
+    '[]'::jsonb
   )
   FROM unnest(ARRAY[
     'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
-  ]) WITH ORDINALITY AS weekdays(day, ordinality)
+  ]) WITH ORDINALITY AS weekday(day, ordinality)
 )
-WHERE jsonb_typeof(wp.schedule) = 'array';
+WHERE jsonb_typeof(wp.schedule) = 'array'
+  AND jsonb_array_length(wp.schedule) > 0;
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
@@ -374,8 +394,18 @@ CREATE POLICY gym_statements_owner_select ON storage.objects
   FOR SELECT TO authenticated
   USING (
     bucket_id = 'gym-statements'
-    AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    AND public.is_gym_owner(((storage.foldername(name))[1])::uuid)
+    AND (
+      public.is_super_admin()
+      OR (
+        (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+        AND EXISTS (
+          SELECT 1
+          FROM public.gyms g
+          WHERE g.id::text = (storage.foldername(name))[1]
+            AND public.is_gym_owner(g.id)
+        )
+      )
+    )
   );
 
 DROP POLICY IF EXISTS gym_statements_owner_insert ON storage.objects;
@@ -384,7 +414,12 @@ CREATE POLICY gym_statements_owner_insert ON storage.objects
   WITH CHECK (
     bucket_id = 'gym-statements'
     AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    AND public.is_gym_owner(((storage.foldername(name))[1])::uuid)
+    AND EXISTS (
+      SELECT 1
+      FROM public.gyms g
+      WHERE g.id::text = (storage.foldername(name))[1]
+        AND public.is_gym_owner(g.id)
+    )
   );
 
 DROP POLICY IF EXISTS gym_statements_owner_delete_orphan ON storage.objects;
@@ -392,11 +427,18 @@ CREATE POLICY gym_statements_owner_delete_orphan ON storage.objects
   FOR DELETE TO authenticated
   USING (
     bucket_id = 'gym-statements'
-    AND (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
-    AND public.is_gym_owner(((storage.foldername(name))[1])::uuid)
+    AND (
+      public.is_super_admin()
+      OR EXISTS (
+        SELECT 1
+        FROM public.gyms g
+        WHERE g.id::text = (storage.foldername(name))[1]
+          AND public.is_gym_owner(g.id)
+      )
+    )
     AND NOT EXISTS (
       SELECT 1 FROM public.gym_statements s
-      WHERE s.gym_id = ((storage.foldername(name))[1])::uuid
+      WHERE s.gym_id::text = (storage.foldername(name))[1]
         AND s.storage_path = storage.objects.name
     )
   );

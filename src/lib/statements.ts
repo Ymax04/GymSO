@@ -37,6 +37,16 @@ type MembershipStatementRow = {
   membership_plan: { name: string } | null;
 };
 
+export function normalizeStatementTimeZone(timeZone: string | null | undefined): string {
+  if (!timeZone) return "UTC";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format();
+    return timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
 export interface StatementRange {
   from: string;
   to: string;
@@ -67,6 +77,7 @@ function dateOffset(date: string, days: number): string {
 }
 
 function getLocalDate(date: Date, timeZone: string): string {
+  timeZone = normalizeStatementTimeZone(timeZone);
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -81,6 +92,7 @@ export function getMostRecentCompletedWeek(
   now: Date,
   timeZone: string
 ): StatementRange {
+  timeZone = normalizeStatementTimeZone(timeZone);
   const localDate = getLocalDate(now, timeZone);
   const dayOfWeek = new Date(`${localDate}T00:00:00.000Z`).getUTCDay();
   const daysBackToSunday = dayOfWeek === 0 ? 7 : dayOfWeek;
@@ -89,6 +101,7 @@ export function getMostRecentCompletedWeek(
 }
 
 function localMidnightAsUtc(date: string, timeZone: string): string {
+  timeZone = normalizeStatementTimeZone(timeZone);
   const [year, month, day] = date.split("-").map(Number);
   const target = Date.UTC(year, month - 1, day);
   let guess = target;
@@ -121,6 +134,7 @@ function localMidnightAsUtc(date: string, timeZone: string): string {
 
 function formatLocalDateTime(value: string | null, timeZone: string): string {
   if (!value) return "Still checked in";
+  timeZone = normalizeStatementTimeZone(timeZone);
   return new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -132,6 +146,7 @@ function formatLocalDateTime(value: string | null, timeZone: string): string {
 }
 
 function formatLocalDate(value: string, timeZone: string): string {
+  timeZone = normalizeStatementTimeZone(timeZone);
   return new Intl.DateTimeFormat("en-US", {
     timeZone,
     year: "numeric",
@@ -269,9 +284,12 @@ export async function generateGymStatement(
   reportType: "weekly" | "custom",
   generatedBy: string | null
 ): Promise<{ id: string; period_start: string; period_end: string; report_type: "weekly" | "custom"; generated_at: string }> {
-  new Intl.DateTimeFormat("en-US", { timeZone: gym.time_zone }).format();
-  const start = localMidnightAsUtc(range.from, gym.time_zone);
-  const end = localMidnightAsUtc(dateOffset(range.to, 1), gym.time_zone);
+  const normalizedGym = {
+    ...gym,
+    time_zone: normalizeStatementTimeZone(gym.time_zone),
+  };
+  const start = localMidnightAsUtc(range.from, normalizedGym.time_zone);
+  const end = localMidnightAsUtc(dateOffset(range.to, 1), normalizedGym.time_zone);
 
   const [attendance, payments, allMembers] = await Promise.all([
     fetchAllPages<AttendanceStatementRow>(async (from, to) => {
@@ -314,8 +332,8 @@ export async function generateGymStatement(
       member.expiry_date !== null &&
       member.expiry_date >= range.from &&
       member.expiry_date <= range.to;
-    const createdAt = getLocalDate(new Date(member.created_at), gym.time_zone);
-    const updatedAt = getLocalDate(new Date(member.updated_at), gym.time_zone);
+    const createdAt = getLocalDate(new Date(member.created_at), normalizedGym.time_zone);
+    const updatedAt = getLocalDate(new Date(member.updated_at), normalizedGym.time_zone);
     return (
       joiningDateInRange ||
       expiryDateInRange ||
@@ -324,7 +342,7 @@ export async function generateGymStatement(
     );
   });
 
-  const pdf = buildStatementPdf(statementLines({ gym, range, attendance, payments, memberships }));
+  const pdf = buildStatementPdf(statementLines({ gym: normalizedGym, range, attendance, payments, memberships }));
   const statementId = crypto.randomUUID();
   const storagePath = `${gym.id}/${statementId}.pdf`;
   const { error: uploadError } = await client.storage

@@ -15,6 +15,7 @@ import {
 import {
   buildStatementPdf,
   getMostRecentCompletedWeek,
+  normalizeStatementTimeZone,
 } from "../src/lib/statements.ts";
 import {
   createGymSchema,
@@ -93,6 +94,12 @@ test("statement PDF has a valid cross-reference offset", () => {
   assert.ok(startXref);
   assert.equal(pdf.slice(Number(startXref[1]), Number(startXref[1]) + 4), "xref");
   assert.match(pdf, /Check-in \\\(manual\\\)/);
+});
+
+test("statement timezone fallback is deterministic", () => {
+  assert.equal(normalizeStatementTimeZone("America/New_York"), "America/New_York");
+  assert.equal(normalizeStatementTimeZone("Not/AZone"), "UTC");
+  assert.equal(normalizeStatementTimeZone(null), "UTC");
 });
 
 test("legacy workout schedules normalize to one slot per weekday", () => {
