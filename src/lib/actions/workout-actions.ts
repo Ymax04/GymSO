@@ -7,10 +7,9 @@ import {
   dietAssignmentSchema,
   dietPlanSchema,
   workoutAssignmentSchema,
-  workoutLogSchema,
+  workoutCompletionSchema,
   workoutPlanSchema,
 } from "@/lib/validations";
-import { getTodayIsoDate } from "@/lib/utils";
 import type { ActionResult } from "./auth-actions";
 
 export async function createDietPlanAction(
@@ -150,7 +149,7 @@ export async function updateWorkoutPlanAction(
   return { ok: true };
 }
 
-export async function deleteWorkoutPlanAction(
+export async function archiveWorkoutPlanAction(
   planId: string
 ): Promise<ActionResult> {
   const ctx = await requireStaffContext(["gym_owner", "trainer"]);
@@ -158,7 +157,7 @@ export async function deleteWorkoutPlanAction(
 
   const { error } = await supabase
     .from("workout_plans")
-    .delete()
+    .update({ is_active: false })
     .eq("id", planId)
     .eq("gym_id", ctx.gym!.id);
 
@@ -194,6 +193,7 @@ export async function assignWorkoutPlanAction(
       .select("id")
       .eq("id", parsed.data.workout_plan_id)
       .eq("gym_id", ctx.gym!.id)
+      .eq("is_active", true)
       .maybeSingle(),
   ]);
 
@@ -246,34 +246,21 @@ export async function markWorkoutCompletedAction(
   slug: string,
   input: unknown
 ): Promise<ActionResult> {
-  const { gym, member } = await requireMemberPortalContext(slug);
-  const parsed = workoutLogSchema.safeParse(input);
+  await requireMemberPortalContext(slug);
+  const parsed = workoutCompletionSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid workout log" };
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid workout completion" };
   }
 
   const supabase = await createClient();
 
-  const { data: assignment } = await supabase
-    .from("workout_assignments")
-    .select("id, workout_plan_id")
-    .eq("id", parsed.data.workout_assignment_id)
-    .eq("gym_id", gym.id)
-    .eq("member_id", member.id)
-    .maybeSingle();
-
-  if (!assignment) {
-    return { ok: false, error: "Workout assignment not found for your account." };
-  }
-
-  const { error } = await supabase.from("workout_logs").insert({
-    gym_id: gym.id,
-    member_id: member.id,
-    workout_assignment_id: assignment.id,
-    workout_plan_id: assignment.workout_plan_id,
-    day_label: parsed.data.day_label,
-    completed_date: parsed.data.completed_date || getTodayIsoDate(),
-    notes: parsed.data.notes || null,
+  const { error } = await supabase.rpc("mark_workout_completion", {
+    p_assignment_id: parsed.data.workout_assignment_id,
+    p_completed_date: parsed.data.completed_date,
+    p_weekday: parsed.data.weekday,
+    p_time_zone: parsed.data.time_zone,
+    p_exercise_index: parsed.data.exercise_index ?? null,
+    p_complete_workout: parsed.data.complete_workout,
   });
 
   if (error) {

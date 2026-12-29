@@ -36,6 +36,7 @@ export const gymSettingsSchema = z.object({
   email: z.string().trim().email("Enter a valid email").optional().or(z.literal("")),
   phone: optionalPhone,
   address: z.string().trim().max(240).optional().or(z.literal("")),
+  time_zone: z.string().trim().min(1).max(100),
   primary_color: hexColorSchema,
   secondary_color: hexColorSchema,
   accent_color: hexColorSchema,
@@ -113,17 +114,26 @@ export const workoutExerciseSchema = z.object({
 });
 
 export const workoutScheduleDaySchema = z.object({
-  day: z.string().trim().min(1, "Day label required").max(40),
+  day: z.enum(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]),
   focus: z.string().trim().min(1, "Workout focus required").max(80),
-  exercises: z.array(workoutExerciseSchema).min(1, "Add at least one exercise per day"),
+  exercises: z.array(workoutExerciseSchema),
 });
 
 export const workoutPlanSchema = z.object({
   title: z.string().trim().min(2, "Plan title is required").max(100),
   description: z.string().trim().max(500).optional().or(z.literal("")),
   difficulty: z.enum(["beginner", "intermediate", "advanced"]),
-  schedule: z.array(workoutScheduleDaySchema).min(1, "Add at least one workout day"),
+  schedule: z.array(workoutScheduleDaySchema).length(7, "Add a schedule for all seven weekdays"),
   is_active: z.boolean().default(true),
+}).superRefine((plan, ctx) => {
+  const weekdays = new Set(plan.schedule.map((day) => day.day));
+  if (weekdays.size !== 7) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Each weekday must appear exactly once in the workout schedule",
+      path: ["schedule"],
+    });
+  }
 });
 
 export const workoutAssignmentSchema = z.object({
@@ -139,6 +149,26 @@ export const workoutLogSchema = z.object({
   day_label: z.string().trim().min(1).max(60),
   completed_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   notes: z.string().trim().max(300).optional().or(z.literal("")),
+});
+
+export const workoutCompletionSchema = z.object({
+  workout_assignment_id: z.string().uuid("Invalid workout assignment"),
+  completed_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid completion date"),
+  weekday: z.enum(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]),
+  time_zone: z.string().trim().min(1).max(100),
+  exercise_index: z.number().int().min(0).optional(),
+  complete_workout: z.boolean().default(false),
+}).refine(
+  (value) => value.complete_workout || value.exercise_index !== undefined,
+  "Choose an exercise or mark the whole workout complete"
+);
+
+export const statementRangeSchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid start date"),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid end date"),
+}).refine((value) => value.from <= value.to, {
+  message: "End date must be on or after the start date",
+  path: ["to"],
 });
 
 export const dietPlanSchema = z.object({

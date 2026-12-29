@@ -8,14 +8,22 @@ import {
   getSafeContrastText,
   getVisitStreak,
   isMembershipExpired,
+  normalizeWorkoutSchedule,
   slugifyGymName,
+  WORKOUT_WEEKDAYS,
 } from "../src/lib/utils.ts";
+import {
+  buildStatementPdf,
+  getMostRecentCompletedWeek,
+} from "../src/lib/statements.ts";
 import {
   createGymSchema,
   createMemberAccountSchema,
   dietPlanSchema,
   memberSchema,
   paymentSchema,
+  statementRangeSchema,
+  workoutCompletionSchema,
   workoutPlanSchema,
 } from "../src/lib/validations.ts";
 
@@ -61,6 +69,48 @@ test("member login identities are gym-scoped and visit streaks deduplicate dates
     2
   );
   assert.equal(getVisitStreak(["2026-03-01"], "2026-03-03"), 0);
+});
+
+test("weekly statements use the gym timezone and completed Monday-Sunday periods", () => {
+  assert.deepEqual(
+    getMostRecentCompletedWeek(new Date("2026-01-05T05:00:00.000Z"), "America/New_York"),
+    { from: "2025-12-29", to: "2026-01-04" }
+  );
+  assert.deepEqual(
+    getMostRecentCompletedWeek(new Date("2026-03-09T08:00:00.000Z"), "America/Los_Angeles"),
+    { from: "2026-03-02", to: "2026-03-08" }
+  );
+  assert.deepEqual(
+    getMostRecentCompletedWeek(new Date("2026-01-11T12:00:00.000Z"), "UTC"),
+    { from: "2025-12-29", to: "2026-01-04" }
+  );
+});
+
+test("statement PDF has a valid cross-reference offset", () => {
+  const pdf = new TextDecoder().decode(buildStatementPdf(["Gym statement", "Check-in (manual)"]));
+  const startXref = pdf.match(/startxref\n(\d+)\n%%EOF$/);
+
+  assert.ok(startXref);
+  assert.equal(pdf.slice(Number(startXref[1]), Number(startXref[1]) + 4), "xref");
+  assert.match(pdf, /Check-in \\\(manual\\\)/);
+});
+
+test("legacy workout schedules normalize to one slot per weekday", () => {
+  const schedule = normalizeWorkoutSchedule([
+    {
+      day: "Monday",
+      focus: "Push",
+      exercises: [{ name: "Press", sets: "3", reps: "8" }],
+    },
+    {
+      day: "Monday",
+      focus: "Push",
+      exercises: [{ name: "Fly", sets: "3", reps: "12" }],
+    },
+  ]);
+  assert.deepEqual(schedule.map((day) => day.day), WORKOUT_WEEKDAYS);
+  assert.equal(schedule[0].exercises.length, 2);
+  assert.equal(schedule[1].focus, "Rest day");
 });
 
 test("Zod schemas reject invalid inputs and accept valid tenant payloads", () => {
@@ -148,19 +198,54 @@ test("Zod schemas reject invalid inputs and accept valid tenant payloads", () =>
     false
   );
 
+  const weeklySchedule = WORKOUT_WEEKDAYS.map((day, index) => ({
+    day,
+    focus: index === 0 ? "Push" : "Rest day",
+    exercises:
+      index === 0
+        ? [{ name: "Bench Press", sets: "4", reps: "8-10" }]
+        : [],
+  }));
   assert.equal(
     workoutPlanSchema.safeParse({
       title: "Push Pull Legs",
       difficulty: "intermediate",
-      schedule: [
-        {
-          day: "Monday",
-          focus: "Push",
-          exercises: [{ name: "Bench Press", sets: "4", reps: "8-10" }],
-        },
-      ],
+      schedule: weeklySchedule,
       is_active: true,
     }).success,
     true
+  );
+  assert.equal(
+    workoutPlanSchema.safeParse({
+      title: "Push Pull Legs",
+      difficulty: "intermediate",
+      schedule: weeklySchedule.slice(0, 6),
+      is_active: true,
+    }).success,
+    false
+  );
+  assert.equal(
+    workoutCompletionSchema.safeParse({
+      workout_assignment_id: "550e8400-e29b-41d4-a716-446655440000",
+      completed_date: "2026-03-02",
+      weekday: "Monday",
+      time_zone: "America/New_York",
+      exercise_index: 0,
+    }).success,
+    true
+  );
+  assert.equal(
+    workoutCompletionSchema.safeParse({
+      workout_assignment_id: "550e8400-e29b-41d4-a716-446655440000",
+      completed_date: "2026-03-02",
+      weekday: "Funday",
+      time_zone: "America/New_York",
+      exercise_index: 0,
+    }).success,
+    false
+  );
+  assert.equal(
+    statementRangeSchema.safeParse({ from: "2026-03-10", to: "2026-03-09" }).success,
+    false
   );
 });

@@ -59,6 +59,23 @@ export async function recordAttendanceAction(
   return { ok: true };
 }
 
+export async function getLiveGymCrowdCountAction(
+  slug: string
+): Promise<ActionResult<{ count: number }>> {
+  await requireMemberPortalContext(slug);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("get_my_gym_crowd_count");
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  if (typeof data !== "number" || !Number.isInteger(data) || data < 0) {
+    return { ok: false, error: "The live crowd count returned an invalid response." };
+  }
+
+  return { ok: true, data: { count: data } };
+}
+
 export async function memberCheckInAction(
   slug: string
 ): Promise<ActionResult> {
@@ -94,27 +111,6 @@ export async function memberCheckOutAction(
 
   revalidatePath(`/g/${gym.slug}/portal`);
   revalidatePath(`/g/${gym.slug}/portal/attendance`);
-  revalidatePath("/dashboard/attendance");
-  revalidatePath("/dashboard");
-  return { ok: true };
-}
-
-export async function deleteAttendanceAction(
-  attendanceId: string
-): Promise<ActionResult> {
-  const ctx = await requireStaffContext(["gym_owner", "trainer"]);
-  const supabase = await createClient();
-
-  const { error } = await supabase
-    .from("attendance")
-    .delete()
-    .eq("id", attendanceId)
-    .eq("gym_id", ctx.gym!.id);
-
-  if (error) {
-    return { ok: false, error: error.message };
-  }
-
   revalidatePath("/dashboard/attendance");
   revalidatePath("/dashboard");
   return { ok: true };

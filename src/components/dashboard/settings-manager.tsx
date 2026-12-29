@@ -40,6 +40,7 @@ export function SettingsManager({
   const [email, setEmail] = useState(gym.email ?? "");
   const [phone, setPhone] = useState(gym.phone ?? "");
   const [address, setAddress] = useState(gym.address ?? "");
+  const [timeZone, setTimeZone] = useState(gym.time_zone || "UTC");
   const [primaryColor, setPrimaryColor] = useState(gym.primary_color);
   const [secondaryColor, setSecondaryColor] = useState(gym.secondary_color);
   const [accentColor, setAccentColor] = useState(gym.accent_color);
@@ -76,6 +77,7 @@ export function SettingsManager({
       email,
       phone,
       address,
+      time_zone: timeZone,
       primary_color: primaryColor,
       secondary_color: secondaryColor,
       accent_color: accentColor,
@@ -281,6 +283,22 @@ export function SettingsManager({
                 onChange={(e) => setAddress(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
               />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Gym Timezone
+              </label>
+              <input
+                type="text"
+                required
+                value={timeZone}
+                onChange={(e) => setTimeZone(e.target.value)}
+                placeholder="America/New_York"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+              />
+              <p className="mt-1 text-xs text-slate-500">
+                Use an IANA timezone such as Asia/Kolkata or America/Chicago. Weekly statements use this timezone.
+              </p>
             </div>
           </div>
 

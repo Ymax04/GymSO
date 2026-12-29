@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, Search, ShieldCheck, Users } from "lucide-react";
+import { Building2, Download, Loader2, Search, ShieldCheck, Users } from "lucide-react";
 import { updateGymAccountAction } from "@/lib/actions/admin-actions";
 import { formatDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
@@ -166,6 +166,7 @@ export function AdminGymsManager({ gyms }: AdminGymsManagerProps) {
                   <th className="px-5 py-3">Subscription</th>
                   <th className="px-5 py-3">Account</th>
                   <th className="px-5 py-3">Created</th>
+                  <th className="px-5 py-3">Recovery</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -244,6 +245,15 @@ export function AdminGymsManager({ gyms }: AdminGymsManagerProps) {
                       </td>
                       <td className="px-5 py-3.5 text-xs text-slate-500">
                         {formatDate(gym.created_at)}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <a
+                          href={`/api/admin/gyms/${gym.id}/export`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Export JSON
+                        </a>
                       </td>
                     </tr>
                   );

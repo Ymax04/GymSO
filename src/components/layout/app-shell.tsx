@@ -9,6 +9,7 @@ import {
   CalendarCheck,
   CreditCard,
   Dumbbell,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -31,6 +32,7 @@ export type NavIconKey =
   | "attendance"
   | "payments"
   | "workouts"
+  | "reports"
   | "settings"
   | "admin"
   | "profile"
@@ -43,6 +45,7 @@ const ICON_MAP: Record<NavIconKey, React.ComponentType<{ className?: string }>> 
   attendance: CalendarCheck,
   payments: CreditCard,
   workouts: Dumbbell,
+  reports: FileText,
   settings: Settings,
   admin: ShieldCheck,
   profile: UserCheck,

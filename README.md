@@ -14,11 +14,13 @@ GymSO is a full-stack, white-label gym management platform built with **Next.js 
   - Live attendance check-ins, duplicate prevention, automatic two-hour checkout, and visit history
   - Manual payment ledger (cash, card, bank transfer, UPI)
   - Structured weekly workout and diet plan builders, member assignments, and completion tracking
+  - Private gym statements, custom-range PDFs, and attendance/member/payment CSV and Excel exports
 - **Member Portal (`/g/[slug]/portal`):**
   - Branded username/password login and invitation onboarding (`/g/[slug]/register?invite=...`); member accounts do not require email verification
   - Membership validity, assigned trainer, profile photo, visit streak, live check-in timer, assigned workout and diet plans, workout history, and personal payment history
+  - Live gym crowd count and weekday-specific workout/exercise completion
 - **Super Admin Console (`/admin`):**
-  - Platform-wide gym overview, member/staff counts, subscription plan/status management, and gym enable/disable controls
+  - Platform-wide gym overview, member/staff counts, subscription plan/status management, gym enable/disable controls, and gym-specific recovery exports
 
 ---
 
@@ -34,6 +36,7 @@ GymSO is a full-stack, white-label gym management platform built with **Next.js 
 3. Keep email confirmation enabled in Supabase Auth for gym-owner signups. The app provides a resend option and explains the two-emails-per-hour provider limit.
 4. In **Authentication → URL Configuration**, add your Site URL (`http://localhost:3000` or your app URL) and Redirect URLs (`http://localhost:3000/auth/callback`, `https://your-app.example/auth/callback`).
    The fourth migration enables Supabase `pg_cron` and schedules server-side visit checkouts every minute; the migration requires the free `pg_cron` extension to be available.
+5. Run `supabase/migrations/0005_statements_crowd_workout_completions.sql` after the first four migrations. It adds gym timezone support, private statement metadata, workout completion state and scoped RPCs. Existing attendance/payment history is retained; end-user RLS delete policies are removed for tenant business records.
 
 ### 2. Configure Environment Variables
 Copy `.env.example` to `.env.local` and fill in your Supabase credentials:
@@ -47,6 +50,7 @@ Required variables:
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY` (server only; required to create member credentials without email verification)
 - `NEXT_PUBLIC_APP_URL`
+- `CRON_SECRET` (long random value required by the scheduled statement route)
 
 Never expose `SUPABASE_SERVICE_ROLE_KEY` to browser code or commit its value.
 
@@ -73,8 +77,10 @@ SET role = 'super_admin', gym_id = NULL;
 ### 5. Deploy to Vercel (Free Tier)
 1. Push this repository to GitHub.
 2. Import the repository into [vercel.com](https://vercel.com).
-3. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `NEXT_PUBLIC_APP_URL` in Vercel Environment Variables.
-4. Deploy!
+3. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_APP_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` in Vercel Environment Variables. Keep the service-role key and cron secret server-only.
+4. Deploy! The Vercel Cron in `vercel.json` calls the protected statement route daily. Each gym's latest completed Monday-Sunday period is generated using that gym's timezone; check Vercel Cron logs if a run reports failures.
+
+Gym owners can choose their IANA timezone in **Gym Profile, Branding & Staff**, generate custom-range PDFs, and download prior statements/attendance/member/payment exports from **Statements & Exports**. A ready notice appears there when weekly statements have been generated; download and save each PDF. PDFs are reports, not database backups. Super Admins can download a gym-specific JSON recovery export from the platform console; that export contains database rows and excludes private PDFs, storage files, and authentication credentials.
 
 ---
 

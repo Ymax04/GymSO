@@ -1,6 +1,21 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Member, PublicGymBranding } from "@/types/database";
+import type {
+  Member,
+  PublicGymBranding,
+  WorkoutScheduleDay,
+  WorkoutWeekday,
+} from "@/types/database";
+
+export const WORKOUT_WEEKDAYS: WorkoutWeekday[] = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -17,6 +32,47 @@ export function slugifyGymName(input: string): string {
 
 export function getTodayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+export function getLocalIsoDate(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function getLocalWorkoutWeekday(date = new Date()): WorkoutWeekday {
+  return WORKOUT_WEEKDAYS[(date.getDay() + 6) % 7];
+}
+
+export function normalizeWorkoutSchedule(
+  schedule: WorkoutScheduleDay[] | null | undefined
+): WorkoutScheduleDay[] {
+  const byWeekday = new Map<WorkoutWeekday, WorkoutScheduleDay>();
+
+  for (const [index, day] of (schedule ?? []).entries()) {
+    const weekday = WORKOUT_WEEKDAYS.includes(day.day)
+      ? day.day
+      : WORKOUT_WEEKDAYS[index % WORKOUT_WEEKDAYS.length];
+    if (!byWeekday.has(weekday)) {
+      byWeekday.set(weekday, { ...day, day: weekday });
+    } else {
+      const current = byWeekday.get(weekday)!;
+      byWeekday.set(weekday, {
+        ...current,
+        exercises: [...current.exercises, ...day.exercises],
+      });
+    }
+  }
+
+  return WORKOUT_WEEKDAYS.map(
+    (day) =>
+      byWeekday.get(day) ?? {
+        day,
+        focus: "Rest day",
+        exercises: [],
+      }
+  );
 }
 
 export function getMemberLoginEmail(gymId: string, username: string): string {

@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/weekly-statements",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

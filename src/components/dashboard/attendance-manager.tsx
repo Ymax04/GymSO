@@ -2,11 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarCheck, Loader2, Search, Trash2 } from "lucide-react";
-import {
-  deleteAttendanceAction,
-  recordAttendanceAction,
-} from "@/lib/actions/operations-actions";
+import { CalendarCheck, Loader2, Search } from "lucide-react";
+import { recordAttendanceAction } from "@/lib/actions/operations-actions";
 import { formatDate, formatDateTime, getMemberEffectiveStatus, getTodayIsoDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
 import type { AttendanceRecord, Member } from "@/types/database";
@@ -68,11 +65,6 @@ export function AttendanceManager({
     }
     setSelectedMemberId("");
     setNotes("");
-    router.refresh();
-  };
-
-  const handleDelete = async (id: string) => {
-    await deleteAttendanceAction(id);
     router.refresh();
   };
 
@@ -210,7 +202,6 @@ export function AttendanceManager({
                   <th className="px-5 py-3">Visit</th>
                   <th className="px-5 py-3">Membership</th>
                   <th className="px-5 py-3">Notes</th>
-                  <th className="px-5 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -248,16 +239,6 @@ export function AttendanceManager({
                     </td>
                     <td className="px-5 py-3.5 text-xs text-slate-600">
                       {row.notes || "—"}
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(row.id)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Remove check-in"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
                     </td>
                   </tr>
                 ))}

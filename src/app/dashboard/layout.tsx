@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { requireStaffContext } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 import { AppShell, type NavItem } from "@/components/layout/app-shell";
 import { AttendanceRealtimeRefresh } from "@/components/attendance-realtime-refresh";
 
@@ -14,6 +15,22 @@ export default async function DashboardLayout({
   const ctx = await requireStaffContext(["gym_owner", "trainer"]);
   const gym = ctx.gym!;
   const isOwner = ctx.profile.role === "gym_owner";
+  let weeklyStatementReady = false;
+  if (isOwner) {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("gym_statements")
+      .select("id")
+      .eq("gym_id", gym.id)
+      .eq("report_type", "weekly")
+      .order("generated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      throw new Error(`Could not check for new gym statements: ${error.message}`);
+    }
+    weeklyStatementReady = Boolean(data);
+  }
 
   const navItems: NavItem[] = [
     { label: "Overview", href: "/dashboard", icon: "dashboard", exact: true },
@@ -27,7 +44,10 @@ export default async function DashboardLayout({
       : []),
     { label: "Workouts", href: "/dashboard/workouts", icon: "workouts" },
     ...(isOwner
-      ? [{ label: "Gym Branding & Staff", href: "/dashboard/settings", icon: "settings" as const }]
+      ? [
+          { label: "Statements & Exports", href: "/dashboard/reports", icon: "reports" as const },
+          { label: "Gym Branding & Staff", href: "/dashboard/settings", icon: "settings" as const },
+        ]
       : []),
   ];
 
@@ -53,6 +73,19 @@ export default async function DashboardLayout({
       }
     >
       <AttendanceRealtimeRefresh gymId={gym.id} />
+      {weeklyStatementReady ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <span>
+            Your weekly statement is ready. Download and save the PDF for your records.
+          </span>
+          <Link
+            href="/dashboard/reports"
+            className="font-semibold underline underline-offset-2"
+          >
+            View statements
+          </Link>
+        </div>
+      ) : null}
       {children}
     </AppShell>
   );

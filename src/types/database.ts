@@ -8,6 +8,14 @@ export type PaymentStatus = "paid" | "pending" | "overdue" | "refunded";
 export type MemberPaymentStatus = "paid" | "pending" | "overdue";
 export type MemberStatus = "active" | "inactive";
 export type WorkoutDifficulty = "beginner" | "intermediate" | "advanced";
+export type WorkoutWeekday =
+  | "Monday"
+  | "Tuesday"
+  | "Wednesday"
+  | "Thursday"
+  | "Friday"
+  | "Saturday"
+  | "Sunday";
 
 export interface Gym {
   id: string;
@@ -20,6 +28,7 @@ export interface Gym {
   email: string | null;
   phone: string | null;
   address: string | null;
+  time_zone: string;
   subscription_plan: SubscriptionPlan;
   subscription_status: SubscriptionStatus;
   is_active: boolean;
@@ -190,7 +199,7 @@ export interface WorkoutExercise {
 }
 
 export interface WorkoutScheduleDay {
-  day: string;
+  day: WorkoutWeekday;
   focus: string;
   exercises: WorkoutExercise[];
 }
@@ -237,6 +246,29 @@ export interface WorkoutLog {
   created_at: string;
   workout_plan?: Pick<WorkoutPlan, "id" | "title"> | null;
   member?: Pick<Member, "id" | "full_name"> | null;
+}
+
+export interface WorkoutCompletion {
+  id: string;
+  gym_id: string;
+  member_id: string;
+  workout_assignment_id: string;
+  completed_date: string;
+  weekday: WorkoutWeekday;
+  completed_exercise_indices: number[];
+  is_workout_completed: boolean;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GymStatement {
+  id: string;
+  gym_id: string;
+  period_start: string;
+  period_end: string;
+  report_type: "weekly" | "custom";
+  generated_at: string;
 }
 
 export interface AdminGymSummary {

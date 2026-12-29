@@ -18,6 +18,11 @@ export async function updateGymSettingsAction(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid settings" };
   }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: parsed.data.time_zone }).format();
+  } catch {
+    return { ok: false, error: "Select a valid IANA timezone." };
+  }
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -28,6 +33,7 @@ export async function updateGymSettingsAction(
       email: parsed.data.email || null,
       phone: parsed.data.phone || null,
       address: parsed.data.address || null,
+      time_zone: parsed.data.time_zone,
       primary_color: parsed.data.primary_color,
       secondary_color: parsed.data.secondary_color,
       accent_color: parsed.data.accent_color,

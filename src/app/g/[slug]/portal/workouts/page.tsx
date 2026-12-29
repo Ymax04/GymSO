@@ -1,7 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireMemberPortalContext } from "@/lib/auth";
 import { MemberWorkoutsView } from "@/components/portal/member-workouts-view";
-import type { WorkoutAssignment, WorkoutLog } from "@/types/database";
+import type {
+  WorkoutAssignment,
+  WorkoutCompletion,
+  WorkoutLog,
+} from "@/types/database";
 
 export default async function MemberWorkoutsPage({
   params,
@@ -12,7 +16,7 @@ export default async function MemberWorkoutsPage({
   const { gym, member } = await requireMemberPortalContext(slug);
   const supabase = await createClient();
 
-  const [assignmentsRes, logsRes] = await Promise.all([
+  const [assignmentsRes, logsRes, completionsRes] = await Promise.all([
     supabase
       .from("workout_assignments")
       .select("*, workout_plan:workout_plans(*)")
@@ -26,6 +30,13 @@ export default async function MemberWorkoutsPage({
       .eq("member_id", member.id)
       .order("completed_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("workout_completions")
+      .select("*")
+      .eq("gym_id", gym.id)
+      .eq("member_id", member.id)
+      .order("completed_date", { ascending: false })
+      .limit(365),
   ]);
 
   return (
@@ -34,6 +45,7 @@ export default async function MemberWorkoutsPage({
       brandSecondaryColor={gym.secondary_color}
       brandAccentColor={gym.accent_color}
       assignments={(assignmentsRes.data ?? []) as WorkoutAssignment[]}
+      completions={(completionsRes.data ?? []) as WorkoutCompletion[]}
       logs={(logsRes.data ?? []) as WorkoutLog[]}
     />
   );

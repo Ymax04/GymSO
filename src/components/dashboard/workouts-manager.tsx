@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
   Dumbbell,
   Edit2,
   Loader2,
@@ -11,13 +12,19 @@ import {
   UserPlus,
 } from "lucide-react";
 import {
+  archiveWorkoutPlanAction,
   assignWorkoutPlanAction,
   createWorkoutPlanAction,
-  deleteWorkoutPlanAction,
   updateAssignmentStatusAction,
   updateWorkoutPlanAction,
 } from "@/lib/actions/workout-actions";
-import { formatDate, formatDateTime, getTodayIsoDate } from "@/lib/utils";
+import {
+  formatDate,
+  formatDateTime,
+  getTodayIsoDate,
+  normalizeWorkoutSchedule,
+  WORKOUT_WEEKDAYS,
+} from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import type {
@@ -28,6 +35,7 @@ import type {
   WorkoutLog,
   WorkoutPlan,
   WorkoutScheduleDay,
+  WorkoutWeekday,
 } from "@/types/database";
 
 interface WorkoutsManagerProps {
@@ -46,10 +54,10 @@ const emptyExercise = (): WorkoutExercise => ({
   notes: "",
 });
 
-const emptyDay = (index: number): WorkoutScheduleDay => ({
-  day: `Day ${index + 1}`,
-  focus: "Full Body",
-  exercises: [emptyExercise()],
+const emptyDay = (day: WorkoutWeekday): WorkoutScheduleDay => ({
+  day,
+  focus: "Rest day",
+  exercises: [],
 });
 
 export function WorkoutsManager({
@@ -68,7 +76,9 @@ export function WorkoutsManager({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [difficulty, setDifficulty] = useState<WorkoutDifficulty>("intermediate");
-  const [schedule, setSchedule] = useState<WorkoutScheduleDay[]>([emptyDay(0)]);
+  const [schedule, setSchedule] = useState<WorkoutScheduleDay[]>(
+    WORKOUT_WEEKDAYS.map(emptyDay)
+  );
   const [isActive, setIsActive] = useState(true);
   const [planError, setPlanError] = useState("");
   const [savingPlan, setSavingPlan] = useState(false);
@@ -82,19 +92,24 @@ export function WorkoutsManager({
   const [assignNotes, setAssignNotes] = useState("");
   const [assignError, setAssignError] = useState("");
   const [savingAssign, setSavingAssign] = useState(false);
+  const activePlans = plans.filter((plan) => plan.is_active);
 
   const openCreatePlan = () => {
     setEditingPlan(null);
     setTitle("");
     setDescription("");
     setDifficulty("intermediate");
-    setSchedule([
-      {
-        day: "Monday",
-        focus: "Upper Body",
-        exercises: [{ name: "Push-ups / Bench Press", sets: "3", reps: "10", rest: "60s", notes: "" }],
-      },
-    ]);
+    setSchedule(
+      WORKOUT_WEEKDAYS.map((day) =>
+        day === "Monday"
+          ? {
+              day,
+              focus: "Upper Body",
+              exercises: [{ name: "Push-ups / Bench Press", sets: "3", reps: "10", rest: "60s", notes: "" }],
+            }
+          : emptyDay(day)
+      )
+    );
     setIsActive(true);
     setPlanError("");
     setPlanModalOpen(true);
@@ -105,23 +120,15 @@ export function WorkoutsManager({
     setTitle(plan.title);
     setDescription(plan.description ?? "");
     setDifficulty(plan.difficulty);
-    setSchedule(
-      Array.isArray(plan.schedule) && plan.schedule.length > 0
-        ? plan.schedule
-        : [emptyDay(0)]
-    );
+    setSchedule(normalizeWorkoutSchedule(plan.schedule));
     setIsActive(plan.is_active);
     setPlanError("");
     setPlanModalOpen(true);
   };
 
-  const updateDayField = (
-    dayIdx: number,
-    field: "day" | "focus",
-    value: string
-  ) => {
+  const updateDayFocus = (dayIdx: number, value: string) => {
     setSchedule((prev) =>
-      prev.map((d, idx) => (idx === dayIdx ? { ...d, [field]: value } : d))
+      prev.map((d, idx) => (idx === dayIdx ? { ...d, focus: value } : d))
     );
   };
 
@@ -195,17 +202,17 @@ export function WorkoutsManager({
     router.refresh();
   };
 
-  const handleDeletePlan = async (planId: string) => {
-    if (!confirm("Delete this workout plan? Existing assignments using it will be removed.")) {
+  const handleArchivePlan = async (planId: string) => {
+    if (!confirm("Archive this workout plan? Existing assignments and completion history will be retained.")) {
       return;
     }
-    await deleteWorkoutPlanAction(planId);
+    await archiveWorkoutPlanAction(planId);
     router.refresh();
   };
 
   const openAssignModal = (presetPlanId?: string) => {
     setAssignMemberId(members[0]?.id ?? "");
-    setAssignPlanId(presetPlanId ?? plans[0]?.id ?? "");
+    setAssignPlanId(presetPlanId ?? activePlans[0]?.id ?? "");
     setStartDate(getTodayIsoDate());
     setEndDate("");
     setAssignNotes("");
@@ -259,7 +266,7 @@ export function WorkoutsManager({
           <button
             type="button"
             onClick={() => openAssignModal()}
-            disabled={plans.length === 0 || members.length === 0}
+            disabled={activePlans.length === 0 || members.length === 0}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             <UserPlus className="h-4 w-4" />
@@ -338,14 +345,16 @@ export function WorkoutsManager({
                       >
                         <Edit2 className="h-4 w-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePlan(plan.id)}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Delete plan"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {plan.is_active ? (
+                        <button
+                          type="button"
+                          onClick={() => handleArchivePlan(plan.id)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                          title="Archive plan and retain its assignments and history"
+                        >
+                          <Archive className="h-4 w-4" />
+                        </button>
+                      ) : null}
                     </div>
                   </div>
 
@@ -354,7 +363,7 @@ export function WorkoutsManager({
                   ) : null}
 
                   <div className="mt-4 space-y-2">
-                    {(plan.schedule ?? []).map((day, idx) => (
+                    {normalizeWorkoutSchedule(plan.schedule).map((day, idx) => (
                       <div
                         key={`${day.day}-${idx}`}
                         className="rounded-xl border border-slate-100 bg-slate-50 p-3"
@@ -379,7 +388,7 @@ export function WorkoutsManager({
                 <div className="mt-4 border-t border-slate-100 pt-3 text-right">
                   <button
                     type="button"
-                    disabled={members.length === 0}
+                    disabled={members.length === 0 || !plan.is_active}
                     onClick={() => openAssignModal(plan.id)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                   >
@@ -563,15 +572,8 @@ export function WorkoutsManager({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-800">
-                Weekly Timetable
+                Weekly Schedule (Monday–Sunday)
               </span>
-              <button
-                type="button"
-                onClick={() => setSchedule((prev) => [...prev, emptyDay(prev.length)])}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Day
-              </button>
             </div>
 
             {schedule.map((day, dayIdx) => (
@@ -580,34 +582,17 @@ export function WorkoutsManager({
                 className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={day.day}
-                    onChange={(e) => updateDayField(dayIdx, "day", e.target.value)}
-                    placeholder="Monday"
-                    className="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-blue-600"
-                  />
+                  <span className="w-32 text-sm font-semibold text-slate-800">
+                    {day.day}
+                  </span>
                   <input
                     type="text"
                     required
                     value={day.focus}
-                    onChange={(e) => updateDayField(dayIdx, "focus", e.target.value)}
-                    placeholder="Push / Chest & Triceps"
+                    onChange={(e) => updateDayFocus(dayIdx, e.target.value)}
+                    placeholder="Workout focus or Rest day"
                     className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-600"
                   />
-                  {schedule.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSchedule((prev) => prev.filter((_, i) => i !== dayIdx))
-                      }
-                      className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                      title="Remove day"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  ) : null}
                 </div>
 
                 <div className="space-y-2">
@@ -750,7 +735,7 @@ export function WorkoutsManager({
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600"
             >
               <option value="">Select plan...</option>
-              {plans.map((p) => (
+              {activePlans.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.title} ({p.difficulty})
                 </option>

@@ -17,10 +17,13 @@ import {
   getVisitStreak,
 } from "@/lib/utils";
 import { StatusBadge } from "@/components/ui/badge";
+import { LiveCrowdCount } from "@/components/portal/live-crowd-count";
+import { TodayWorkoutSection } from "@/components/portal/today-workout-section";
 import type {
   AttendanceRecord,
   DietAssignment,
   WorkoutAssignment,
+  WorkoutCompletion,
   WorkoutLog,
 } from "@/types/database";
 
@@ -33,7 +36,7 @@ export default async function MemberPortalOverviewPage({
   const { ctx, gym, member } = await requireMemberPortalContext(slug);
   const supabase = await createClient();
 
-  const [assignmentsRes, logsRes, attendanceRes, dietsRes] = await Promise.all([
+  const [assignmentsRes, logsRes, completionsRes, attendanceRes, dietsRes] = await Promise.all([
     supabase
       .from("workout_assignments")
       .select("*, workout_plan:workout_plans(*)")
@@ -48,6 +51,13 @@ export default async function MemberPortalOverviewPage({
       .eq("member_id", member.id)
       .order("completed_at", { ascending: false })
       .limit(5),
+    supabase
+      .from("workout_completions")
+      .select("*")
+      .eq("gym_id", gym.id)
+      .eq("member_id", member.id)
+      .order("completed_date", { ascending: false })
+      .limit(365),
     supabase
       .from("attendance")
       .select("*")
@@ -71,6 +81,7 @@ export default async function MemberPortalOverviewPage({
 
   const assignments = (assignmentsRes.data ?? []) as WorkoutAssignment[];
   const recentLogs = (logsRes.data ?? []) as WorkoutLog[];
+  const workoutCompletions = (completionsRes.data ?? []) as WorkoutCompletion[];
   const attendanceHistory = (attendanceRes.data ?? []) as AttendanceRecord[];
   const recentAttendance = attendanceHistory.slice(0, 5);
   const dietAssignments = (dietsRes.data ?? []) as DietAssignment[];
@@ -143,7 +154,7 @@ export default async function MemberPortalOverviewPage({
       </div>
 
       {/* Quick KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between text-sm font-medium text-slate-500">
             <span>Assigned Workouts</span>
@@ -199,7 +210,18 @@ export default async function MemberPortalOverviewPage({
             View attendance history <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
+
+        <LiveCrowdCount gymSlug={gym.slug} />
       </div>
+
+      <TodayWorkoutSection
+        gymSlug={gym.slug}
+        brandSecondaryColor={gym.secondary_color}
+        brandAccentColor={gym.accent_color}
+        assignments={assignments}
+        completions={workoutCompletions}
+        compact
+      />
 
       {/* Recent Workout Completions & Check-ins */}
       <div className="grid gap-6 lg:grid-cols-2">
